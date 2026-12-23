@@ -1,14 +1,9 @@
 # Make a release of the app
 
-1. Put the new number in `cisgui/__init__.py` and in `CHANGELOG.md`, and commit it.
-2. Push a tag with the same number:
+1. Put the new number in `cisgui/__init__.py` and write what is new in `CHANGELOG.md`, under a heading with the same number. Push it to `main`.
+2. On GitHub, open **Actions**, **release**, and press **Run workflow**.
 
-   ```bash
-   git tag v1.0.0
-   git push origin v1.0.0
-   ```
-
-`.github/workflows/release.yml` tests and builds the app on Windows, macOS and Linux, adds `SHA256SUMS` and a proof of where it was built, and makes a **draft** release. Look at the draft on the Releases page, then publish it.
+`.github/workflows/release.yml` tests and builds the app on Windows, macOS and Linux, adds `SHA256SUMS` and a proof of where it was built, and publishes the release with a tag such as `v1.1.0`. When a test fails, nothing is published. Pushing the tag yourself does the same.
 
 This works without certificates. The apps are not signed then, so Windows SmartScreen and macOS Gatekeeper warn before they open them. The steps that sign run by themselves once the secrets below exist (Settings, Secrets and variables, Actions).
 

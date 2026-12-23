@@ -8,33 +8,41 @@ import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from . import auditscript, catalog, headless, remote, reports, runner, schedule, source, store, system
+from . import VERSION, auditscript, catalog, headless, i18n, remote, reports, runner, schedule, source, store, system
 from .i18n import N_, _, n_
-from .theme import Dialog, pick_from, scrolled, text_box
+from .theme import Dialog, Segments, pick_from, scrolled, text_box
 
 
-class SourceDialog(Dialog):
-    """Get the benchmarks: download them, or choose a copy. answer: the folder.
+class SourcePanel(ttk.Frame):
+    """Get the benchmarks: download them, or choose a copy. Calls on_done with the folder.
     With what=(commit, date) it downloads that version at once, for an update."""
-    title_text = N_('Get the benchmarks')
 
-    def __init__(self, parent, theme, what=None):
-        super().__init__(parent, theme)
+    def __init__(self, parent, theme, on_done, what=None, on_cancel=None):
+        super().__init__(parent)
         px = theme.px
+        self.gap = (px(8), 0)
+        self.on_done, self.on_cancel, self.first = on_done, on_cancel, not on_cancel
         self.what, self.events, self.stopped, self.busy = what or (source.TESTED, source.TESTED_DATE), queue.Queue(), False, False
-        ttk.Label(self.body, text=_('Get the benchmarks'), style='Title.TLabel').pack(anchor='w')
-        ttk.Label(self.body, style='Muted.TLabel', wraplength=px(520), justify='left', text=_(
+        ttk.Label(self, text=_('Get the benchmarks'), style='Title.TLabel').pack(anchor='w')
+        ttk.Label(self, style='Muted.TLabel', wraplength=px(520), justify='left', text=_(
             'The benchmarks and their scripts are not part of this app. They come from %s on GitHub. The download is about 65 MB and needs about 260 MB on the disk.')
-                  % source.REPO).pack(anchor='w', pady=(px(4), px(12)))
-        self.state_label = ttk.Label(self.body, text=_('Version of %s') % reports.nice(reports.when(self.what[1]), False), wraplength=px(520), justify='left')
+                  % source.REPO).pack(anchor='w', pady=(px(6), px(14)))
+        self.state_label = ttk.Label(self, text=_('Version of %s') % reports.nice(reports.when(self.what[1]), False), wraplength=px(520), justify='left')
         self.state_label.pack(anchor='w')
-        self.progress = ttk.Progressbar(self.body, mode='determinate', maximum=1000, length=px(520))
-        self.progress.pack(fill='x', pady=(px(8), 0))
-        self.choose_button = ttk.Button(self.bar, text=_('Choose a folder'), command=self.choose)
-        self.choose_button.pack(side='left')
-        self.cancel, self.go = self.buttons((_('Cancel'), self.stop, 'TButton'), (_('Download'), self.start, 'Primary.TButton'))
-        self.protocol('WM_DELETE_WINDOW', self.stop)
-        self.bind('<Escape>', lambda e: self.stop())
+        self.progress = ttk.Progressbar(self, mode='determinate', maximum=1000, length=px(520))
+        self.progress.pack(fill='x', pady=(px(8), px(18)))
+        bar = ttk.Frame(self)
+        bar.pack(fill='x')
+        self.go = ttk.Button(bar, text=_('Download'), command=self.start, style='Primary.TButton')
+        self.cancel = ttk.Button(bar, text=_('Cancel'), command=self.stop)
+        self.choose_button = ttk.Button(bar, text=_('Choose a folder'), command=self.choose)
+        if self.first:      # on the first page there is nothing to go back to, so Cancel only shows during a download
+            self.go.pack(side='left', padx=(0, px(8)))
+            self.choose_button.pack(side='left')
+        else:
+            self.go.pack(side='right')
+            self.cancel.pack(side='right', padx=px(8))
+            self.choose_button.pack(side='left')
         if what:
             self.after(100, self.start)
 
@@ -44,7 +52,7 @@ class SourceDialog(Dialog):
             return
         found = next((p for p in (path, os.path.join(path, 'CIS-Benchmarks-Scripts')) if catalog.is_repo(p)), None)
         if found:
-            self.close(os.path.abspath(found))
+            self.on_done(os.path.abspath(found))
         else:
             self.state_label.configure(text=_('That folder does not hold the benchmarks. It has BENCHMARKS.md and folders such as Operating Systems in it.'), style='Fail.TLabel')
 
@@ -54,6 +62,8 @@ class SourceDialog(Dialog):
         self.busy, self.stopped = True, False
         self.go.state(['disabled'])
         self.choose_button.state(['disabled'])
+        if self.first:
+            self.cancel.pack(side='left', padx=self.gap)
         self.state_label.configure(text=_('Connecting'), style='TLabel')
 
         def work():
@@ -82,7 +92,8 @@ class SourceDialog(Dialog):
             self.progress.configure(value=min(950, 950 * last[1] // size))
             self.state_label.configure(text=_('Downloaded %d MB') % (last[1] // 1000000) if last[1] < size else _('Unpacking'))
         elif last and last[0] == 'done':
-            self.close(last[1])
+            self.busy = False
+            self.on_done(last[1])
             return
         elif last:
             self.busy = False
@@ -90,6 +101,8 @@ class SourceDialog(Dialog):
             self.go.state(['!disabled'])
             self.choose_button.state(['!disabled'])
             self.state_label.configure(text=last[1], style='Fail.TLabel')
+            if self.first:
+                self.cancel.pack_forget()
             return
         self.after(80, self.pump)
 
@@ -97,8 +110,107 @@ class SourceDialog(Dialog):
         """Stop the download first, then close"""
         if self.busy and not self.stopped:
             self.stopped = True
-        else:
-            self.close(None)
+        elif self.on_cancel and not self.busy:
+            self.on_cancel()
+
+
+class SourceDialog(Dialog):
+    """The same in a window of its own, for an update. answer: the folder"""
+    title_text = N_('Get the benchmarks')
+
+    def __init__(self, parent, theme, what=None):
+        super().__init__(parent, theme)
+        self.panel = SourcePanel(self.body, theme, self.close, what, lambda: self.close(None))
+        self.panel.pack(fill='both', expand=True)
+        self.protocol('WM_DELETE_WINDOW', self.panel.stop)
+        self.bind('<Escape>', lambda e: self.panel.stop())
+
+
+class SettingsWindow(Dialog):
+    """What is set once: language, colors, folders and the version of the benchmarks. Each choice works at once.
+    answer: 'again' when it has to open again, in another language"""
+    title_text = N_('Settings')
+
+    def __init__(self, app):
+        super().__init__(app.root, app.theme)
+        self.app, px = app, app.theme.px
+        body = self.body
+        ttk.Label(body, text=_('Settings'), style='Title.TLabel').grid(row=0, column=0, columnspan=2, sticky='w', pady=(0, px(14)))
+        body.columnconfigure(1, weight=1)
+        busy = ['disabled'] if app.run or app.looking else ['!disabled']
+
+        def row(number, name, *widgets):
+            ttk.Label(body, text=name).grid(row=number, column=0, sticky='nw', padx=(0, px(28)), pady=px(9))
+            box = ttk.Frame(body)
+            box.grid(row=number, column=1, sticky='w', pady=px(4))
+            return box
+
+        box = row(1, _('Language'))
+        self.language = tk.StringVar(value=i18n.current)
+        language = pick_from(box, app.theme, i18n.languages(), self.language, self.speak)
+        language.pack(side='left')
+        language.state(busy)
+
+        box = row(2, _('Colors'))
+        self.colors = tk.StringVar(value={True: 'dark', False: 'light'}.get(app.config.get('dark'), 'system'))
+        colors = Segments(box, self.paint)
+        colors.pack(fill='x', expand=True)
+        colors.configure(width=px(420))
+        colors.fill([('system', _('Like the system')), ('light', _('Light')), ('dark', _('Dark'))], self.colors.get())
+        self.color_choice = colors
+
+        box = row(3, _('Reports and backups'))
+        self.folder = ttk.Label(box, text=home(app.results_folder), wraplength=px(420), justify='left')
+        self.folder.pack(anchor='w', pady=(px(5), px(6)))
+        line = ttk.Frame(box)
+        line.pack(anchor='w')
+        ttk.Button(line, text=_('Open'), command=app.open_results).pack(side='left', padx=(0, px(8)))
+        change = ttk.Button(line, text=_('Change'), command=self.change)
+        change.pack(side='left')
+        change.state(busy)
+
+        box = row(4, _('Benchmarks'))
+        mine = source.about(app.repo) if app.repo else {}
+        text = _('Version of %s') % reports.nice(reports.when(mine.get('date')), False) + '\n' + _('Downloaded from %s') % source.REPO if mine else home(app.repo) if app.repo else _('There are no benchmarks yet')
+        ttk.Label(box, text=text, wraplength=px(420), justify='left').pack(anchor='w', pady=(px(5), px(6)))
+        line = ttk.Frame(box)
+        line.pack(anchor='w')
+        choices = [(_('Look for newer benchmarks'), app.look_for_newer)] if app.repo else []
+        if app.repo and mine.get('commit') != source.TESTED:
+            choices.append((_('Use the version this app was tested with'), app.get_benchmarks))
+        choices.append((_('Choose another folder'), app.choose_repo))
+        for name, command in choices:
+            b = ttk.Button(line, text=name, command=lambda command=command: self.leave(command))
+            b.pack(anchor='w', pady=(0, px(6)))
+            b.state(busy)
+        ttk.Checkbutton(box, text=_('Show archived versions'), variable=app.archived, command=app.fill_side).pack(anchor='w', pady=(px(2), 0))
+
+        ttk.Label(self.bar, style='Muted.TLabel', text='CIS Benchmarks GUI ' + VERSION).pack(side='left')
+        self.buttons((_('Close'), lambda: self.close(None), 'TButton'))
+
+    def speak(self):
+        """The window is drawn again in the other language, and this one with it"""
+        self.close('again')
+        self.app.language.set(self.language.get())
+        self.app.switch_language()
+
+    def paint(self, choice):
+        self.app.choose_colors(choice)
+        self.configure(bg=self.theme['window'])
+
+    def change(self):
+        self.app.change_results()
+        self.folder.configure(text=home(self.app.results_folder))
+
+    def leave(self, command):
+        """These open a window of their own"""
+        self.close(None)
+        self.app.root.after(20, command)
+
+
+def home(path):
+    start = os.path.expanduser('~')
+    return '~' + path[len(start):] if path.startswith(start + os.sep) else path
 
 
 class AcceptDialog(Dialog):
@@ -439,6 +551,7 @@ class ComputersWindow(tk.Toplevel):
         self.tree.bind('<Double-1>', lambda e: self.show())
         self.bind('<Escape>', lambda e: self.close())
         self.protocol('WM_DELETE_WINDOW', self.close)
+        self.empty = ttk.Label(self.tree, style='Surface.Muted.TLabel', text=_('No computers yet. Add the first one below.'))
         self.fill()
 
     def close(self):
@@ -459,6 +572,10 @@ class ComputersWindow(tk.Toplevel):
         for c in self.computers:
             self.tree.insert('', 'end', iid=c['name'], text='  ' + c['name'], values=self.row(c))
         self.tree.selection_set([x for x in chosen if self.tree.exists(x)])
+        if self.computers:
+            self.empty.place_forget()
+        else:
+            self.empty.place(relx=0.5, rely=0.45, anchor='center')
         self.check()
 
     def row(self, c):

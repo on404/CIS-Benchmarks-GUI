@@ -55,6 +55,11 @@ class Actions:
         """The ready settings that are accepted, which Apply leaves alone"""
         return [s.number for s in script.settings if self.decisions.is_accepted(s.number)]
 
+    def fixable(self, script):
+        """The ready settings that failed in the audit, without the accepted ones and those for another profile"""
+        scope = {s.number for s in self.plan(script, runner.APPLY, skip=self.accepted(script)).scope() if not s.holes}
+        return [s.number for s in script.settings if s.number in scope and s.state == 'ready' and self.view.get(s.number, reports.NONE).result == 'fail']
+
     # --- buttons ---------------------------------------------------------------------------
     def audit(self):
         if self.run or not self.benchmark or self.buttons['audit'] not in self.actions.shown or self.buttons['audit'].instate(['disabled']):
@@ -75,12 +80,21 @@ class Actions:
         if plans:
             self.go(plans)
 
-    def apply(self, only=()):
-        """Ready settings, or the ticked ones, or the ones in only. Asks for the values they leave open first."""
+    def fix(self):
+        """Apply only the ready settings that fail"""
+        numbers = self.fixable(self.script)
+        if self.script.kind == catalog.SHELL:
+            self.apply(numbers)
+        elif numbers:
+            self.apply(leave=[s.number for s in self.script.settings if s.state == 'ready' and s.number not in numbers])
+
+    def apply(self, only=(), leave=()):
+        """Ready settings, or the ticked ones, or the ones in only. Asks for the values they leave open first.
+        leave: ready settings that pass already, for a Windows script"""
         script, only = self.script, set(only) or set(self.ticked)
         settings = self.plan(script, runner.APPLY, only=only).scope()
         accepted = [] if only else [n for n in self.accepted(script) if n in {s.number for s in settings}]
-        settings = [s for s in settings if s.number not in accepted]
+        settings = [s for s in settings if s.number not in accepted and s.number not in leave]
         unfit = [s for s in settings if s.holes and not s.fillable]
         if unfit:
             settings = [s for s in settings if s not in unfit]
@@ -113,10 +127,10 @@ class Actions:
         try:
             if values:
                 path = store.prepared_copy(script, self.folder(), values=values, only=numbers)
-            elif accepted and script.kind == catalog.REGISTRY:
+            elif (accepted or leave) and script.kind == catalog.REGISTRY:
                 # -Only would name every other setting, and a setting that is named also takes rights from accounts without asking.
                 # So the script runs as usual, from a copy without the accepted rules
-                path = store.prepared_copy(script, self.folder(), without=accepted)
+                path = store.prepared_copy(script, self.folder(), without=sorted(set(accepted) | set(leave)))
         except (OSError, ValueError) as e:
             messagebox.showerror(NAME, _('The script did not start: %s') % e)
             return

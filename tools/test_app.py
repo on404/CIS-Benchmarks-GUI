@@ -161,6 +161,11 @@ def test_copies(benchmarks):
         path = store.prepared_copy(ps, tmp, without=without)
         copy = catalog.Script(path)
         same([s.number for s in copy.settings], [s.number for s in ps.settings if s.number not in without], 'the Windows copy leaves out these rules and no other')
+        # "Fix what fails" on Windows: every ready rule that passes is left out, so only these two run
+        failing = [s.number for s in ps.settings if s.state == 'ready'][5:60:50]
+        passing = [s.number for s in ps.settings if s.state == 'ready' and s.number not in failing]
+        copy = catalog.Script(store.prepared_copy(ps, tmp, without=passing))
+        same([s.number for s in runner.Plan(copy, runner.APPLY).scope()], failing, 'the Windows copy runs only what fails')
         with open(path, 'rb') as f, open(ps.path, 'rb') as g:
             new, old = f.read(), g.read()
         same((new[:3], new.count(b'\n') == new.count(b'\r\n')), (old[:3], old.count(b'\n') == old.count(b'\r\n')), 'marks and line ends of the copy')

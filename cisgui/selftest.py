@@ -21,7 +21,24 @@ def start(app):
     def screens(benchmark, script):
         app.show_benchmark(benchmark, script.path)
         yield 10
-        assert app.table.get_children() and len(app.strip.items) == len(script.settings), script.path
+        assert app.rows() == [s.number for s in app.settings] and len(app.strip.items) == len(script.settings), script.path
+        parts = [x for x in app.table.get_children() if x not in app.rows()]
+        if parts:           # fold a part, tick it, and go to a chapter of the map
+            name = parts[-1].split(' ')[1]
+            app.fold(True, name)
+            assert not app.table.item(parts[-1], 'open')
+            app.tick_part(name)
+            assert app.ticked == {s.number for s in app.parts[name]}, name
+            app.untick_all()
+            app.show_chapter(app.settings[-1].number.split('.')[0])
+            assert app.table.item(parts[-1], 'open') or app.closed
+        app.tabs.value.set('commands')
+        app.show_setting()
+        app.copy_text()
+        app.find.insert(0, 'a')
+        app.find._changed()
+        app.find.clear()
+        yield 1
         for tab in list(app.tabs.buttons):
             app.tabs.value.set(tab)
             app.show_setting()
@@ -49,6 +66,12 @@ def start(app):
         while not app.benchmark:
             yield 50
         assert len(app.benchmarks) > 500, 'only %d benchmarks' % len(app.benchmarks)
+        app.show_welcome()
+        yield 50
+        app.use_repo(app.repo)
+        app.benchmark = None
+        while not app.benchmark:
+            yield 50
         shell = pick(catalog.SHELL, lambda b, s: s.profiles and any(x.holes for x in s.settings))
         for target in (shell, pick(catalog.REGISTRY), pick(catalog.APP), pick(catalog.COMMANDS, lambda b, s: any(x.holes for x in s.settings))):
             for wait in screens(*target):
@@ -71,6 +94,7 @@ def start(app):
                 yield wait
             show(dialogs.PasswordDialog(app.root, app.theme, 'Test.'))
             show(windows.ByHandDialog(app.root, app.theme, app, app.settings[0], app.benchmark.records[app.settings[0].number], True))
+            show(windows.SettingsWindow(app))
             show(windows.ScheduleDialog(app.root, app.theme, shell[0], shell[0].scripts, {}, app.repo, app.results_folder, app.admin))
             app.computers()
             yield 50
@@ -86,6 +110,8 @@ def start(app):
             while app.run:
                 yield 100
             assert app.states[script.path].check, 'the audit gave no results'
+            assert not app.fixable(script) or app.buttons['fix'] in app.actions.shown, 'no button to fix what fails'
+            assert app.score.winfo_manager(), 'no score'
             failed = next(s for s in script.settings if app.view.get(s.number, reports.NONE).result == 'fail')
             app.decisions.accept([failed.number], 'self-test')
             app.decide(lambda: None)

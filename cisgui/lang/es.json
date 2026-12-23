@@ -8,6 +8,10 @@
   "%d ajuste aceptado queda fuera.",
   "%d ajustes aceptados quedan fuera."
  ],
+ "%d better": [
+  "%d mejoró",
+  "%d mejoraron"
+ ],
  "%d fail": [
   "%d no cumple",
   "%d no cumplen"
@@ -34,6 +38,7 @@
  ],
  "%d of %d checked settings pass.": "Cumplen %d de %d ajustes probados.",
  "%d of %d shown": "%d de %d a la vista",
+ "%d of %d tests pass": "%d de %d pruebas cumplen",
  "%d only for a profile": [
   "%d solo para un perfil",
   "%d solo para un perfil"
@@ -144,6 +149,10 @@
   "Aplicar %d ajuste marcado",
   "Aplicar %d ajustes marcados"
  ],
+ "Apply every ready setting (%d)": [
+  "Aplicar todos los ajustes listos (%d)",
+  "Aplicar todos los ajustes listos (%d)"
+ ],
  "Apply settings": "Aplicar ajustes",
  "Applying": "Aplicando",
  "Applying %s": "Aplicando %s",
@@ -160,6 +169,7 @@
   "Auditar %d ajuste marcado",
   "Auditar %d ajustes marcados"
  ],
+ "Audit again": "Auditar de nuevo",
  "Audit all": "Auditar todos",
  "Audit as administrator": "Auditar como administrador",
  "Audit by itself": "Auditar automáticamente",
@@ -180,7 +190,6 @@
  "Before": "Antes",
  "Benchmark content by the Center for Internet Security (CIS), shared under CC BY-NC-SA 4.0 and changed: see NOTICE.md in on404/CIS-Benchmarks-Scripts. This report is not made or endorsed by CIS.": "Contenido del benchmark del Center for Internet Security (CIS), compartido bajo CC BY-NC-SA 4.0 y modificado: consulta NOTICE.md en on404/CIS-Benchmarks-Scripts. CIS no ha hecho ni avala este informe.",
  "Benchmarks": "Benchmarks",
- "Benchmarks of %s": "Benchmarks del %s",
  "Better": "Mejor",
  "BitLocker": "BitLocker",
  "By hand": "A mano",
@@ -204,6 +213,7 @@
  "Chosen by you": "Elegida por ti",
  "Clear ticks": "Quitar marcas",
  "Close": "Cerrar",
+ "Colors": "Colores",
  "Commands": "Comandos",
  "Commands from these steps. Lines can be broken by the PDF, so read and correct them first.": "Comandos de estos pasos. El PDF puede haber cortado líneas, así que léelos y corrígelos antes.",
  "Commands of %d setting": [
@@ -215,10 +225,12 @@
  "Computer": "Equipo",
  "Connecting": "Conectando",
  "Continue": "Continuar",
+ "Copied": "Copiado",
  "Copied.": "Copiado.",
+ "Copy": "Copiar",
  "Copy commands": "Copiar comandos",
  "Copy the line that runs the script": "Copiar la línea que ejecuta el script",
- "Dark colors": "Colores oscuros",
+ "Dark": "Oscuro",
  "Date": "Fecha",
  "December": "diciembre",
  "Delete": "Borrar",
@@ -244,13 +256,16 @@
  "Find a benchmark": "Buscar un benchmark",
  "Find a setting": "Buscar un ajuste",
  "Fix": "Solución",
+ "Fix %d setting that fails": [
+  "Corregir %d ajuste que no cumple",
+  "Corregir %d ajustes que no cumplen"
+ ],
  "Folder for reports and backups": "Carpeta para informes y copias de seguridad",
  "Folder to back up as well": "Otra carpeta para la copia de seguridad",
  "Folder with the benchmarks": "Carpeta con los benchmarks",
  "Friday": "viernes",
  "From": "De",
  "Get the benchmarks": "Conseguir los benchmarks",
- "Get them with the Benchmarks menu at the bottom.": "Consíguelos con el menú Benchmarks de abajo.",
  "GitHub answered with error %d.": "GitHub respondió con el error %d.",
  "GitHub could not be reached: %s": "No se pudo conectar con GitHub: %s",
  "GitHub gave an answer the app does not understand.": "La aplicación no entiende la respuesta de GitHub.",
@@ -272,11 +287,13 @@
  "January": "enero",
  "July": "julio",
  "June": "junio",
+ "Language": "Idioma",
  "Last audit": "Última auditoría",
  "Level": "Nivel",
  "Level 1": "Nivel 1",
  "Level 2": "Nivel 2",
- "Light colors": "Colores claros",
+ "Light": "Claro",
+ "Like the system": "Como el sistema",
  "Linux, macOS or Unix, over SSH": "Linux, macOS o Unix, por SSH",
  "Look at it again on (optional, year-month-day)": "Volver a mirarlo el (opcional, año-mes-día)",
  "Look for newer benchmarks": "Buscar benchmarks más nuevos",
@@ -289,6 +306,7 @@
  "More": "Más",
  "Name in the list (optional)": "Nombre en la lista (opcional)",
  "Next Generation": "Next Generation",
+ "No computers yet. Add the first one below.": "Todavía no hay equipos. Añade el primero abajo.",
  "No script does this. The steps are under Fix.": "Ningún script hace esto. Los pasos están en Solución.",
  "No test for this one. Use \"Check by hand\" to go through the steps.": "No hay prueba para este. Usa «Comprobar a mano» para seguir los pasos.",
  "None of these": "Ninguno",
@@ -303,9 +321,11 @@
  "Number": "Número",
  "October": "octubre",
  "Off": "No",
+ "Only %s": "Solo %s",
  "Only for domain controllers.": "Solo para controladores de dominio.",
  "Only for member servers.": "Solo para servidores miembro.",
  "Only with the %s profile.": "Solo con el perfil %s.",
+ "Open": "Abrir",
  "Other changes": "Otros cambios",
  "Other computers": "Otros equipos",
  "Pass": "Cumple",
@@ -327,8 +347,8 @@
  "References": "Referencias",
  "Remove %s from the list? The reports stay in the results folder.": "¿Quitar %s de la lista? Los informes siguen en la carpeta de resultados.",
  "Remove from the list": "Quitar de la lista",
+ "Reports and backups": "Informes y copias de seguridad",
  "Reports are in %s": "Los informes están en %s",
- "Reports: %s": "Informes: %s",
  "Restart as administrator": "Reiniciar como administrador",
  "Result": "Resultado",
  "Result of each setting, in order": "Resultado de cada ajuste, en orden",
@@ -359,6 +379,7 @@
  "September": "septiembre",
  "Server": "Servidor",
  "Setting": "Ajuste",
+ "Settings": "Configuración",
  "Show archived versions": "Mostrar versiones archivadas",
  "Show output": "Ver la salida",
  "Show results": "Ver resultados",

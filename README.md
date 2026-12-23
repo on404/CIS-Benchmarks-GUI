@@ -11,13 +11,17 @@ The benchmarks and the scripts are not in this repo. They are in [on404/CIS-Benc
 
 ## Open it
 
+**Without Python:** download the app for Windows, macOS or Linux from [Releases](https://github.com/on404/CIS-Benchmarks-GUI/releases). The apps are not signed, so Windows and macOS warn before they open them.
+
+**With Python**, from a copy of this repo:
+
 | System | How to open it |
 | --- | --- |
 | Windows | Double-click `start-gui.cmd`. It offers to install Python when there is none |
 | macOS | Double-click `start-gui.command`. The first time after a download, right-click it and choose Open |
 | Linux, BSD, Unix | `./start-gui.sh`. It says which package to install when Tk is missing, such as `python3-tk` |
 
-It needs Python 3.8 or newer with Tk 8.6, and nothing else. A release also has an app for Windows, macOS and Linux that needs no Python. To make one yourself, run this on the system it is for:
+This needs Python 3.8 or newer with Tk 8.6, and nothing else. To make an app that runs without Python, run this on the system it is for:
 
 ```bash
 pip install -r tools/requirements.txt
@@ -26,12 +30,12 @@ python3 tools/build_app.py
 
 ## What it does
 
-- It opens the benchmark for this computer. Each mark at the top is one setting: tall is **ready**, short is **review**, a dot is done by hand, and the color is the result of the last audit.
-- **Audit** changes nothing. It says which settings got worse since the audit before, and **More** compares any two audits and saves an HTML report.
+- It opens the benchmark for this computer. The map at the top has one mark for each setting: tall is **ready**, short is **review**, a dot is done by hand, and the color is the result of the last audit. Click a chapter to go there in the list.
+- **Audit** changes nothing. It gives a score and says which settings got better or worse since the audit before, and **More** compares any two audits and saves an HTML report.
 - **Run more tests** uses the audit steps in the benchmark text for settings the scripts have no check for. They need root, because without it a test can pass when it could not read a file. A result counts only when the test ran without an error, and steps that were damaged in the PDF are left out.
 - **Check by hand** shows the audit steps of any other setting, runs their commands after you read them, and keeps your verdict.
 - **Accept** says that a setting may fail, with the reason and a date to look again. It no longer counts as failed, **Apply** leaves it alone, and the reason is in the report.
-- **Apply** first shows every setting that will run and saves a backup. It runs the ready settings, or only the ones you tick. After it, the window audits again. When a value is all that a setting misses, **Fill in and run** asks for it.
+- **Fix what fails** applies only the ready settings that failed in the audit. **Apply** runs every ready setting, or only the ones you tick; a tick on a part such as 5.1 ticks everything in it. Both first show what will run and save a backup, and audit again after it. When a value is all that a setting misses, **Fill in and run** asks for it.
 - **Undo a run** lists the backups, shows what each one puts back, and deletes the ones you no longer need.
 - **Commands** copies or saves the commands of the settings you tick, with a field for each value to fill in. This is also how network devices, databases, Exchange, Microsoft 365 and VMware work: the window never connects to them.
 - **Other computers** audits a list of computers, over SSH with your own keys, or over PowerShell remoting between Windows computers. It never applies anything to another computer and never asks for a password of one.
@@ -44,7 +48,7 @@ Only the script runs as administrator, not the window: Linux and macOS ask for y
 
 ## The benchmarks
 
-The app downloads the version it was tested with, not simply the newest one, because it runs these scripts and some of them as administrator. The **Benchmarks** menu at the bottom looks for a newer version, goes back to the tested one, or opens another folder, such as your own clone. A copy named `CIS-Benchmarks-Scripts` next to this folder is found by itself.
+The app downloads the version it was tested with, not simply the newest one, because it runs these scripts and some of them as administrator. **Settings** looks for a newer version, goes back to the tested one, or opens another folder, such as your own clone. A copy named `CIS-Benchmarks-Scripts` next to this folder is found by itself.
 
 | System | Where the download goes |
 | --- | --- |

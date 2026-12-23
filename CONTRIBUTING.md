@@ -9,9 +9,10 @@ python3 cis_gui.py --get-benchmarks      # once
 python3 tools/test_app.py                # commands, reports, downloads, languages. Changes nothing
 python3 cis_gui.py --self-test           # goes through every kind of screen and closes it
 python3 tools/test_app.py --run          # only on a test computer: applies a setting and undoes it
+python3 tools/picture.py picture.png     # a picture of the window after an audit
 ```
 
-The `test` workflow runs all of this on Ubuntu, Windows and macOS for every push to `main` and every pull request.
+The `test` workflow runs all of this on Ubuntu, Windows and macOS for every push to `main` and every pull request, and keeps a picture of the window on each system.
 
 ## Where things are
 

@@ -1,19 +1,26 @@
 """Colors, fonts and the few widgets Tk does not have: the setting strip, tick marks, segments and dialogs."""
+import base64
 import os
 import platform
+import struct
 import subprocess
 import tkinter as tk
+import zlib
 from tkinter import font as tkfont
 from tkinter import ttk
 
-from .i18n import _
+from .i18n import _, n_
 
-LIGHT = dict(window='#e9edf1', surface='#ffffff', sunken='#f5f7f9', ink='#17212b', muted='#566370', line='#d0d8df',
-             accepted='#a9771f', accent='#1f4e79', on_accent='#ffffff', accent_hover='#183d60', select='#d9e5f1', hover='#dfe5eb',
-             off='#a3aeb9', none='#b7c1cb', manual='#64748c', review='#8a5a0c', **{'pass': '#2c7a4b', 'fail': '#b3261e'})
-DARK = dict(window='#12181f', surface='#1b232c', sunken='#161d25', ink='#e3e9ef', muted='#98a6b4', line='#2e3a46',
-            accepted='#c99a45', accent='#8bb8e0', on_accent='#0e1a26', accent_hover='#a6caea', select='#2a3c4f', hover='#222c37',
-            off='#566370', none='#4a5866', manual='#8c9fba', review='#dba94e', **{'pass': '#5dbb84', 'fail': '#f0857c'})
+LIGHT = dict(window='#f1f4f7', surface='#ffffff', sunken='#f4f6f9', ink='#17212b', muted='#566370', line='#d5dde5',
+             accepted='#a9771f', accent='#1d5a94', on_accent='#ffffff', accent_hover='#174a7b', select='#dbe8f4', hover='#e4eaf0',
+             off='#9aa6b2', none='#b7c1cb', manual='#64748c', review='#8a5a0c', bad='#fbeceb', good='#e9f5ee', other='#f1f3f6',
+             side='#16304a', side_ink='#dbe5ee', side_muted='#9db3c7', side_select='#2a5177', side_field='#21405d',
+             **{'pass': '#2c7a4b', 'fail': '#b3261e'})
+DARK = dict(window='#141b23', surface='#1d2630', sunken='#18202a', ink='#e3e9ef', muted='#98a6b4', line='#33404d',
+            accepted='#c99a45', accent='#8bb8e0', on_accent='#0e1a26', accent_hover='#a6caea', select='#2b3f54', hover='#26313d',
+            off='#66737f', none='#4a5866', manual='#8c9fba', review='#dba94e', bad='#3a2527', good='#1e352a', other='#25303b',
+            side='#0d131a', side_ink='#cfd9e3', side_muted='#8b9aa8', side_select='#223649', side_field='#1a242e',
+            **{'pass': '#5dbb84', 'fail': '#f0857c'})
 RESULT_COLOR = {'pass': 'pass', 'done': 'pass', 'fail': 'fail', 'failed': 'fail', 'manual': 'manual', 'accepted': 'accepted', '': 'none'}
 
 
@@ -37,7 +44,7 @@ class Theme:
         self.mac = platform.system() == 'Darwin'
         self.scale = 1.0 if self.mac else max(1.0, root.winfo_fpixels('1i') / 96.0)
         self.listeners = []         # called after a change between light and dark
-        self._images, self._ticks = {}, {}
+        self._images, self._parts = {}, {}
         families = set(tkfont.families(root))
         if self.mac or os.name == 'nt':
             sans = 'Segoe UI' if os.name == 'nt' and 'Segoe UI' in families else tkfont.nametofont('TkDefaultFont').actual('family')
@@ -51,6 +58,8 @@ class Theme:
         self.strong = tkfont.Font(root, family=sans, size=size, weight='bold')
         self.title = tkfont.Font(root, family=sans, size=size + 7, weight='bold')
         self.heading = tkfont.Font(root, family=sans, size=size + 2, weight='bold')
+        self.score = tkfont.Font(root, family=sans, size=size + 18, weight='bold')
+        self.small = tkfont.Font(root, family=sans, size=size - 1)
         self.mono = tkfont.Font(root, family=mono, size=size)
         self.style = ttk.Style(root)
         self.style.theme_use('clam')
@@ -62,6 +71,36 @@ class Theme:
     def __getitem__(self, name):
         return self.colors[name]
 
+    def part(self, name, back, normal, *states, **options):
+        """A rounded part of a widget, once for light and once for dark, because an element cannot be changed later.
+        back: the color around it. normal and the others: (fill, line) names of colors, None for nothing. states: [(state, (fill, line))]"""
+        full = ('Dark.' if self.dark else 'Light.') + name
+        if full not in self._parts:
+            radius, tile = options.get('radius', 5), options.get('tile', 160)
+
+            def picture(look):
+                fill, line = [self[c] if c else None for c in look]
+                return rounded(self.root, self.px(tile), self.px(radius), self[back], fill, line, max(1.0, self.scale))
+            pictures = [picture(normal)] + [picture(look) for _state, look in states]
+            self._parts[full] = pictures
+            self.style.element_create(full, 'image', pictures[0], *[state + (image,) for (state, _look), image in zip(states, pictures[1:])],
+                                      border=self.px(radius) + 1, padding=0, sticky='nswe', width=1, height=1)
+        return full
+
+    def button_style(self, name, back, ink, normal, hover, pressed, off=None, focus='accent', padding=(12, 6), **options):
+        """A rounded button. back: the color around it. The looks are (fill, line)"""
+        s, c, px = self.style, self.colors, self.px
+        part = self.part(name.lower().replace('.t', '.'), back, normal, (('disabled',), off or (None, None)), (('pressed',), pressed),
+                         (('active', 'focus'), (hover[0], focus)), (('active',), hover), (('focus',), (normal[0], focus)))
+        kind = 'Menubutton' if name.endswith('TMenubutton') else 'Button'
+        label = [(kind + '.padding', {'sticky': 'nswe', 'children': ([('Menubutton.indicator', {'side': 'right', 'sticky': ''})] if kind == 'Menubutton' else []) +
+                                      [(kind + '.label', {'sticky': options.get('anchor', '') + 'ns', 'side': 'left', 'expand': 1})]})]
+        s.layout(name, [(part, {'sticky': 'nswe', 'children': label})])
+        s.configure(name, background=c[back], foreground=c[ink], padding=tuple(px(n) for n in padding), anchor=options.get('anchor') or 'center', width=0,
+                    borderwidth=0, relief='flat', arrowcolor=c[ink], arrowsize=px(4), arrowpadding=px(5), font=self.body)
+        # The color behind stays the same in every state: the rounded part has the state
+        s.map(name, background=[], foreground=[('disabled', c['off'])], lightcolor=[], darkcolor=[], bordercolor=[], relief=[], arrowcolor=[('disabled', c['off'])])
+
     def set(self, dark):
         self.dark = dark
         self.colors = c = DARK if dark else LIGHT
@@ -71,79 +110,71 @@ class Theme:
         s.configure('.', background=c['window'], foreground=c['ink'], font=self.body, borderwidth=0, focuscolor=c['accent'],
                     bordercolor=c['line'], lightcolor=c['window'], darkcolor=c['window'], troughcolor=c['sunken'],
                     selectbackground=c['accent'], selectforeground=c['on_accent'], insertcolor=c['ink'])
-        for name, back in (('', 'window'), ('Surface.', 'surface')):
+        for name, back in (('', 'window'), ('Surface.', 'surface'), ('Side.', 'side')):
+            side = back == 'side'
             s.configure(name + 'TFrame', background=c[back])
-            s.configure(name + 'TLabel', background=c[back], foreground=c['ink'])
-            s.configure(name + 'Muted.TLabel', background=c[back], foreground=c['muted'])
+            s.configure(name + 'TLabel', background=c[back], foreground=c['side_ink' if side else 'ink'])
+            s.configure(name + 'Muted.TLabel', background=c[back], foreground=c['side_muted' if side else 'muted'])
             s.configure(name + 'Title.TLabel', background=c[back], foreground=c['ink'], font=self.title)
-            s.configure(name + 'Heading.TLabel', background=c[back], foreground=c['ink'], font=self.heading)
+            s.configure(name + 'Heading.TLabel', background=c[back], foreground=c['side_ink' if side else 'ink'], font=self.heading)
+            s.configure(name + 'Score.TLabel', background=c[back], foreground=c['ink'], font=self.score)
+            s.configure(name + 'Pass.TLabel', background=c[back], foreground=c['pass'])
             s.configure(name + 'Review.TLabel', background=c[back], foreground=c['review'])
             s.configure(name + 'Fail.TLabel', background=c[back], foreground=c['fail'])
-        # The same tick box as in the table. An element cannot be changed later, so light and dark have one each
-        tick = 'Dark.tick' if dark else 'Light.tick'
-        if tick not in self._ticks:
-            self._ticks[tick] = [self.box(False), self.box(True), self.box(False, True), self.box(True, True)]
-            s.element_create(tick, 'image', self._ticks[tick][0], ('selected', self._ticks[tick][1]), sticky='w')
-            s.element_create(tick + '.round', 'image', self._ticks[tick][2], ('selected', self._ticks[tick][3]), sticky='w')
+        s.configure('Field.TLabel', background=c['side_field'], foreground=c['side_muted'])
+        s.layout('Card.TFrame', [(self.part('card', 'window', ('surface', 'line'), radius=8, tile=640), {'sticky': 'nswe'})])
+        s.configure('Card.TFrame', background=c['window'])
+        # The same tick box as in the table
+        tick = ('Dark.' if dark else 'Light.') + 'tick'
+        if tick not in self._parts:
+            self._parts[tick] = [self.box(False), self.box(True), self.box(False, True), self.box(True, True)]
+            s.element_create(tick, 'image', self._parts[tick][0], ('selected', self._parts[tick][1]), sticky='w')
+            s.element_create(tick + '.round', 'image', self._parts[tick][2], ('selected', self._parts[tick][3]), sticky='w')
         for name, element in (('TCheckbutton', tick), ('TRadiobutton', tick + '.round')):
             s.layout(name, [('Checkbutton.focus', {'sticky': 'nswe', 'children': [
                 (element, {'side': 'left', 'sticky': ''}), ('Checkbutton.padding', {'side': 'left', 'sticky': 'nswe', 'children': [
                     ('Checkbutton.label', {'sticky': 'nswe'})]})]})])
             s.configure(name, background=c['window'], foreground=c['ink'], padding=(px(7), px(4), px(4), px(4)))
             s.map(name, background=[], foreground=[('disabled', c['off'])])
-        # Buttons: one filled (the next step), the rest outlined
-        s.configure('TButton', background=c['surface'], foreground=c['ink'], bordercolor=c['line'], lightcolor=c['surface'],
-                    darkcolor=c['surface'], borderwidth=1, relief='flat', padding=(px(12), px(6)), anchor='center', width=0)
-        s.map('TButton', background=[('disabled', c['window']), ('pressed', c['select']), ('active', c['hover'])],
-              foreground=[('disabled', c['off'])], bordercolor=[('focus', c['accent'])],
-              lightcolor=[('disabled', c['window']), ('pressed', c['select']), ('active', c['hover'])],
-              darkcolor=[('disabled', c['window']), ('pressed', c['select']), ('active', c['hover'])])
-        s.configure('Surface.TButton', background=c['window'], lightcolor=c['window'], darkcolor=c['window'])
-        s.map('Surface.TButton', background=[('pressed', c['select']), ('active', c['hover'])], lightcolor=[('pressed', c['select']), ('active', c['hover'])],
-              darkcolor=[('pressed', c['select']), ('active', c['hover'])])
-        s.configure('Primary.TButton', background=c['accent'], foreground=c['on_accent'], bordercolor=c['accent'],
-                    lightcolor=c['accent'], darkcolor=c['accent'])
-        filled = [('disabled', c['window']), ('pressed', c['accent_hover']), ('active', c['accent_hover'])]
-        s.map('Primary.TButton', background=filled, lightcolor=filled, darkcolor=filled, foreground=[('disabled', c['off'])],
-              bordercolor=[('disabled', c['line']), ('focus', c['ink'])])
-        s.configure('Link.TButton', background=c['window'], foreground=c['accent'], bordercolor=c['window'], lightcolor=c['window'],
-                    darkcolor=c['window'], padding=(px(6), px(3)))
-        s.map('Link.TButton', foreground=[('disabled', c['off'])], bordercolor=[('focus', c['accent'])])
-        s.configure('Fail.Link.TButton', foreground=c['fail'])
-        s.configure('Link.TMenubutton', background=c['window'], foreground=c['accent'], bordercolor=c['window'], lightcolor=c['window'],
-                    darkcolor=c['window'], padding=(px(6), px(3)), width=0, arrowcolor=c['accent'], arrowsize=px(4), arrowpadding=px(3))
-        s.configure('TMenubutton', background=c['surface'], foreground=c['ink'], bordercolor=c['line'], lightcolor=c['surface'],
-                    darkcolor=c['surface'], borderwidth=1, relief='flat', padding=(px(10), px(6)), arrowcolor=c['muted'],
-                    arrowsize=px(5), arrowpadding=px(4), width=0)
-        s.map('TMenubutton', background=[('disabled', c['window']), ('active', c['hover'])], foreground=[('disabled', c['off'])],
-              bordercolor=[('focus', c['accent'])])
-        s.map('Link.TMenubutton', foreground=[('disabled', c['off'])], background=[('active', c['hover'])], bordercolor=[('focus', c['accent'])])
+        # Buttons: one filled (the next step), the rest outlined. A link has no outline until the mouse is on it
+        plain, off = ('surface', 'line'), (None, 'line')
+        self.button_style('TButton', 'window', 'ink', plain, ('hover', 'line'), ('select', 'line'), off)
+        self.button_style('TMenubutton', 'window', 'ink', plain, ('hover', 'line'), ('select', 'line'), off)
+        self.button_style('Surface.TButton', 'surface', 'ink', plain, ('hover', 'line'), ('select', 'line'), off, padding=(10, 5))
+        self.button_style('Primary.TButton', 'window', 'on_accent', ('accent', 'accent'), ('accent_hover', 'accent_hover'), ('accent_hover', 'accent_hover'),
+                          off, focus='ink')
+        self.button_style('Link.TButton', 'window', 'accent', (None, None), ('hover', None), ('select', None), padding=(6, 3))
+        self.button_style('Fail.Link.TButton', 'surface', 'fail', (None, None), ('bad', None), ('bad', None), padding=(6, 2))
+        self.button_style('Side.TButton', 'side', 'side_ink', (None, None), ('side_field', None), ('side_select', None), focus='side_muted',
+                          padding=(9, 6), anchor='w')
         # Segments: a row of choices. The chosen one stands out from the color behind it
-        for name, back, front in (('Segment.TRadiobutton', 'window', 'surface'), ('Surface.Segment.TRadiobutton', 'surface', 'select')):
-            s.layout(name, [('Button.border', {'sticky': 'nswe', 'children': [
-                ('Radiobutton.padding', {'sticky': 'nswe', 'children': [('Radiobutton.label', {'sticky': 'nswe'})]})]})])
-            s.configure(name, background=c[back], foreground=c['muted'], bordercolor=c[back], lightcolor=c[back], darkcolor=c[back],
-                        borderwidth=1, relief='flat', padding=(px(10), px(5)))
-            chosen = [('selected', c[front]), ('active', c['hover'])]
-            s.map(name, background=chosen, lightcolor=chosen, darkcolor=chosen, foreground=[('selected', c['ink']), ('active', c['ink'])],
-                  bordercolor=[('focus', c['accent']), ('selected', c['line'] if back == 'window' else c[front])])
-        s.configure('TEntry', fieldbackground=c['surface'], foreground=c['ink'], bordercolor=c['line'], lightcolor=c['surface'],
-                    darkcolor=c['surface'], borderwidth=1, padding=(px(8), px(6)))
-        s.map('TEntry', bordercolor=[('focus', c['accent'])], lightcolor=[('focus', c['surface'])])
+        for name, back, chosen in (('Segment.TRadiobutton', 'window', ('surface', 'line')), ('Surface.Segment.TRadiobutton', 'surface', ('select', None))):
+            part = self.part(name.lower(), back, (None, None), (('selected', 'focus'), (chosen[0], 'accent')), (('selected',), chosen), (('focus',), (None, 'accent')),
+                             (('active',), ('hover', None)))
+            s.layout(name, [(part, {'sticky': 'nswe', 'children': [('Radiobutton.padding', {'sticky': 'nswe', 'children': [('Radiobutton.label', {'sticky': 'nswe'})]})]})])
+            s.configure(name, background=c[back], foreground=c['muted'], borderwidth=0, padding=(px(10), px(5)))
+            s.map(name, background=[], foreground=[('selected', c['ink']), ('active', c['ink'])])
+        for name, back, normal, ink in (('TEntry', 'window', ('surface', 'line'), 'ink'), ('Side.TEntry', 'side', ('side_field', None), 'side_ink')):
+            part = self.part(name.lower(), back, normal, (('focus',), (normal[0], 'accent' if back == 'window' else 'side_muted')))
+            s.layout(name, [(part, {'sticky': 'nswe', 'children': [('Entry.padding', {'sticky': 'nswe', 'children': [('Entry.textarea', {'sticky': 'nswe'})]})]})])
+            s.configure(name, background=c[back], fieldbackground=c[normal[0]], foreground=c[ink], insertcolor=c[ink], borderwidth=0, padding=(px(9), px(6)))
+            s.map(name, background=[], fieldbackground=[], foreground=[('disabled', c['off'])])
         for name in ('Vertical', 'Horizontal'):
             part = name + '.TScrollbar'
             s.layout(part, [(name + '.Scrollbar.trough', {'sticky': 'nswe', 'children': [
                 (name + '.Scrollbar.thumb', {'expand': '1', 'sticky': 'nswe'})]})])
             s.configure(part, background=c['none'], troughcolor=c['surface'], bordercolor=c['surface'], lightcolor=c['none'],
-                        darkcolor=c['none'], gripcount=0, width=px(11), arrowsize=px(11))
+                        darkcolor=c['none'], gripcount=0, width=px(9), arrowsize=px(9))
             s.map(part, background=[('active', c['muted']), ('disabled', c['surface'])],
                   lightcolor=[('disabled', c['surface'])], darkcolor=[('disabled', c['surface'])])
             s.configure('Window.' + part, troughcolor=c['window'], bordercolor=c['window'])
+            s.configure('Side.' + part, troughcolor=c['side'], bordercolor=c['side'], background=c['side_select'], lightcolor=c['side_select'], darkcolor=c['side_select'])
+            s.map('Side.' + part, background=[('active', c['side_muted'])], lightcolor=[], darkcolor=[])
         s.configure('TProgressbar', background=c['accent'], troughcolor=c['line'], bordercolor=c['line'], lightcolor=c['accent'],
                     darkcolor=c['accent'], thickness=px(6))
         s.configure('TPanedwindow', background=c['window'])
-        s.configure('Sash', sashthickness=px(8), gripcount=0, background=c['window'], bordercolor=c['window'])
-        row = self.body.metrics('linespace') + px(9)
+        s.configure('Sash', sashthickness=px(10), gripcount=0, background=c['window'], bordercolor=c['window'])
+        row = self.body.metrics('linespace') + px(10)
         s.configure('Treeview', background=c['surface'], fieldbackground=c['surface'], foreground=c['ink'], bordercolor=c['line'],
                     lightcolor=c['surface'], darkcolor=c['surface'], borderwidth=0, rowheight=row, font=self.body)
         s.map('Treeview', background=[('selected', c['select'])], foreground=[('selected', c['ink'])])
@@ -151,10 +182,10 @@ class Theme:
         s.configure('Treeview.Heading', background=c['surface'], foreground=c['muted'], bordercolor=c['line'], lightcolor=c['surface'],
                     darkcolor=c['surface'], relief='flat', padding=(px(6), px(5)), font=self.body)
         s.map('Treeview.Heading', background=[('active', c['hover'])])
-        s.configure('Side.Treeview', background=c['window'], fieldbackground=c['window'], indent=px(14))
-        s.configure('Side.Treeview.Item', indicatorsize=px(9), indicatormargins=(px(4), 0, px(5), 0))
-        s.map('Side.Treeview', background=[('selected', c['select'])], foreground=[('selected', c['ink'])])
-        # The table of settings is flat, so it has no room for the open and close arrows
+        s.configure('Side.Treeview', background=c['side'], fieldbackground=c['side'], foreground=c['side_ink'], indent=px(12))
+        s.configure('Side.Treeview.Item', indicatorsize=px(8), indicatormargins=(px(4), 0, px(6), 0), foreground=c['side_muted'])
+        s.map('Side.Treeview', background=[('selected', c['side_select'])], foreground=[('selected', '#ffffff')])
+        # The table of settings draws its own arrows, in the picture in front of a chapter
         s.layout('Settings.Treeview.Item', [('Treeitem.padding', {'sticky': 'nswe', 'children': [
             ('Treeitem.image', {'side': 'left', 'sticky': ''}), ('Treeitem.text', {'side': 'left', 'sticky': ''})]})])
         s.configure('Settings.Treeview', indent=0)
@@ -178,11 +209,12 @@ class Theme:
             pass
 
     def mark(self, ticked, state, result):
-        """The picture in front of a setting: a tick box, then the same mark as in the strip (tall: ready, short: review,
-        dot: by hand) in the color of its result. ticked is None for a setting that cannot be ticked."""
+        """The picture in front of a setting: a tick box, then the same mark as in the map (tall: ready, short: review,
+        dot: by hand) in the color of its result. ticked is None for a setting that cannot be ticked, 0.5 for a chapter with
+        some of its settings ticked. state 'open' or 'closed': the arrow of a chapter."""
         key = (ticked, state, result)
         if key not in self._images:
-            self._images[key] = self._paint(ticked, state, self[RESULT_COLOR.get(result, 'none')])
+            self._images[key] = self._paint(ticked, state, self['muted' if state in ('open', 'closed') else RESULT_COLOR.get(result, 'none')])
         return self._images[key]
 
     def box(self, ticked, is_round=False):
@@ -193,7 +225,8 @@ class Theme:
         width, height = (size + gap + bar + self.px(7) if state else size), size + self.px(2)
         back, line = rgb(self['surface']), rgb(self['muted'])
         fill, tick, color = rgb(self['accent']), rgb(self['on_accent']), rgb(color)
-        tall = {'ready': 1.0, 'review': 0.55, 'hand': bar / float(size), None: 0}[state]
+        tall = {'ready': 1.0, 'review': 0.55, 'hand': bar / float(size)}.get(state, 0)
+        arrow = {'open': [(-0.05, 0.38), (0.28, 0.66), (0.61, 0.38)], 'closed': [(0.12, 0.2), (0.42, 0.5), (0.12, 0.8)]}.get(state)
         top, left = (height - size) // 2, size + gap
         radius, edge = size * (0.5 if is_round else 0.2), max(1.0, self.scale)
         points = [(0.24, 0.52), (0.43, 0.70), (0.77, 0.31)]
@@ -211,10 +244,15 @@ class Theme:
                             inside += 1
                             inner = in_box(dot_x, dot_y, edge, edge, size - edge, size - edge, max(0, radius - edge))
                             c = fill if ticked else (back if inner else line)
-                            if ticked and (((dot_x / size - 0.5) ** 2 + (dot_y / size - 0.5) ** 2) ** 0.5 < 0.2 if is_round else
+                            if ticked == 0.5 and in_box(dot_x, dot_y, size * 0.25, size * 0.43, size * 0.75, size * 0.57, 0):
+                                c = tick
+                            if ticked and ticked != 0.5 and (((dot_x / size - 0.5) ** 2 + (dot_y / size - 0.5) ** 2) ** 0.5 < 0.2 if is_round else
                                            near_line(dot_x / size, dot_y / size, points) < 0.075):
                                 c = tick
-                        elif state and left <= dot_x < left + bar and size * (1 - tall) / 2 <= dot_y < size * (1 + tall) / 2:
+                        elif arrow and near_line((dot_x - left) / size, dot_y / size, arrow) < 0.06:
+                            inside += 1
+                            c = color
+                        elif tall and left <= dot_x < left + bar and size * (1 - tall) / 2 <= dot_y < size * (1 + tall) / 2:
                             inside += 1
                             c = color
                         for i in range(3):
@@ -258,6 +296,38 @@ def icon_image(root, size):
     return image
 
 
+def rounded(root, size, radius, back, fill, line, edge):
+    """A square picture with round, smooth corners on the color behind it. Tk repeats its middle to fill a widget of any size.
+    It is large, and has no see-through parts, because Tk on Windows is slow with those and with many repeats."""
+    back = rgb(back)
+    inner = rgb(fill) if fill else back
+    outer = rgb(line) if line else inner
+    points = (0.125, 0.375, 0.625, 0.875)
+
+    def pixel(x, y):
+        mix = [0, 0, 0]
+        for v in points:
+            for u in points:
+                color = back
+                if in_box(x + u, y + v, 0, 0, size, size, radius):
+                    color = inner if in_box(x + u, y + v, edge, edge, size - edge, size - edge, max(0, radius - edge)) else outer
+                for i in range(3):
+                    mix[i] += color[i]
+        return bytes(m // 16 for m in mix)
+
+    # All places between the corners look the same, so only the corners have to be worked out
+    corner, middle = radius + 1, size - 2 * (radius + 1)
+
+    def row(y):
+        return b'\0' + b''.join(pixel(x, y) for x in range(corner)) + pixel(corner, y) * middle + b''.join(pixel(x, y) for x in range(size - corner, size))
+    rows = [row(y) for y in range(corner)] + [row(corner)] * middle + [row(y) for y in range(size - corner, size)]
+
+    def chunk(kind, body):
+        return struct.pack('>I', len(body)) + kind + body + struct.pack('>I', zlib.crc32(kind + body) & 0xffffffff)
+    data = b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', size, size, 8, 2, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(b''.join(rows))) + chunk(b'IEND', b'')
+    return tk.PhotoImage(master=root, data=base64.b64encode(data), format='png')
+
+
 def rgb(color):
     return tuple(int(color[i:i + 2], 16) for i in (1, 3, 5))
 
@@ -283,46 +353,116 @@ def result_of(results, number):
     return found[0] if found else ''
 
 
-class Strip(tk.Canvas):
-    """Every setting of the script as one mark, in order. Height says how it runs, color says its result."""
+def chapter(number):
+    """(chapter, part) of a setting: 5.1.12 is in chapter 5, part 5.1"""
+    parts = number.split('.')
+    return parts[0], '.'.join(parts[:2]) if len(parts) > 2 else parts[0]
 
-    def __init__(self, parent, theme, on_hover, on_click):
-        super().__init__(parent, height=theme.px(38), highlightthickness=0, borderwidth=0, cursor='hand2')
+
+class Strip(tk.Canvas):
+    """The map: every setting of the script as one mark, in order, with a space between the chapters. Height says how it
+    runs, color says its result. Under each chapter: its number and how many settings fail."""
+
+    def __init__(self, parent, theme, on_hover, on_click, on_chapter):
+        super().__init__(parent, height=theme.px(58), highlightthickness=0, borderwidth=0, cursor='hand2')
         self.theme = theme
         self.settings, self.results, self.chosen, self.items = [], {}, None, []
-        self.on_hover, self.on_click = on_hover, on_click
+        self.spans, self.chapters = [], []          # [(x0, x1)] of the marks, [(x0, x1, chapter)] of the labels
+        self.on_hover, self.on_click, self.on_chapter = on_hover, on_click, on_chapter
         self.bind('<Configure>', lambda e: self.draw())
-        self.bind('<Motion>', lambda e: on_hover(self._at(e.x)))
+        self.bind('<Motion>', lambda e: on_hover(self._at(e.x) if e.y < theme.px(38) else None))
         self.bind('<Leave>', lambda e: on_hover(None))
-        self.bind('<Button-1>', lambda e: self._at(e.x) and on_click(self._at(e.x)))
+        self.bind('<Button-1>', self._click)
         theme.listeners.append(self.draw)
 
     def show(self, settings, results):
         self.settings, self.results = settings, results
         self.draw()
 
-    def _at(self, x):
-        n = len(self.settings)
-        return self.settings[min(n - 1, max(0, int(x * n / max(1, self.winfo_width()))))] if n else None
+    def _click(self, event):
+        if event.y < self.theme.px(38):
+            found = self._at(event.x)
+            if found:
+                self.on_click(found)
+        else:
+            for x0, x1, name in self.chapters:
+                if x0 <= event.x < x1:
+                    self.on_chapter(name)
 
-    def _span(self, i):
-        n, width = len(self.settings), self.winfo_width()
-        x0, x1 = int(i * width / n), int((i + 1) * width / n)
-        return x0, max(x0 + 1, x1 - (max(1, self.theme.px(1)) if width / n >= 3 else 0))
+    def _at(self, x):
+        """The setting whose mark is nearest"""
+        if not self.spans or x > self.spans[-1][1] + self.theme.px(6):
+            return None
+        return self.settings[min(range(len(self.spans)), key=lambda i: max(self.spans[i][0] - x, x - self.spans[i][1], 0))]
+
+    def _lay(self):
+        """Where each mark goes. The spaces get smaller when there are many settings"""
+        px, width, n = self.theme.px, self.winfo_width(), len(self.settings)
+        keys = [chapter(s.number) for s in self.settings]
+        big = sum(1 for a, b in zip(keys, keys[1:]) if a[0] != b[0])
+        small = sum(1 for a, b in zip(keys, keys[1:]) if a[0] == b[0] and a[1] != b[1])
+        for wide, narrow in ((14, 4), (8, 2), (3, 0), (0, 0)):
+            pitch = (width - big * px(wide) - small * px(narrow)) / float(max(1, n))
+            if pitch >= 2:
+                break
+        pitch = min(pitch, px(13))
+        self.spans, x = [], 0.0
+        for i, key in enumerate(keys):
+            if i and key[0] != keys[i - 1][0]:
+                x += px(wide)
+            elif i and key[1] != keys[i - 1][1]:
+                x += px(narrow)
+            x0, x1 = int(x), int(x + pitch)
+            self.spans.append((x0, max(x0 + 1, x1 - (max(1, px(1)) if pitch >= 3 else 0))))
+            x += pitch
 
     def draw(self):
         t = self.theme
         self.delete('all')
-        self.configure(bg=t['window'])
-        self.items = []
-        full = t.px(30)
-        for i, s in enumerate(self.settings):
-            x0, x1 = self._span(i)
+        self.configure(bg=t['surface'])
+        self.items, self.chapters = [], []
+        self._lay()
+        full = t.px(32)
+        for (x0, x1), s in zip(self.spans, self.settings):
             tall = {'ready': full, 'review': int(full * 0.55), 'hand': max(3, t.px(4))}[s.state]
             color = t[RESULT_COLOR.get(result_of(self.results, s.number), 'none')]
             self.items.append(self.create_rectangle(x0, full - tall, x1, full, fill=color, width=0))
         self.pointer = self.create_rectangle(0, 0, 0, 0, fill=t['ink'], width=0)
+        self.label()
         self.choose(self.chosen)
+
+    def label(self):
+        """The chapters. A label that has no room is left out"""
+        t = self.theme
+        self.delete('label')
+        self.chapters = []
+        groups = []
+        for (x0, _x1), s in zip(self.spans, self.settings):
+            name = chapter(s.number)[0]
+            if not groups or groups[-1][0] != name:
+                groups.append([name, x0, 0, 0])
+            groups[-1][2] += result_of(self.results, s.number) == 'fail'
+            groups[-1][3] += 1
+        plain = len(groups) < 2 or len(groups) > 40         # nothing to name
+        self.configure(height=t.px(40 if plain else 58))
+        if plain:
+            return
+        tested = any(result_of(self.results, s.number) in ('pass', 'fail') for s in self.settings)
+        free = 0
+        for i, (name, x0, fails, count) in enumerate(groups):
+            end = groups[i + 1][1] - t.px(6) if i + 1 < len(groups) else self.winfo_width()
+            wide = t.strong.measure(name)
+            if x0 < free:
+                continue
+            free = x0 + wide + t.px(5)
+            text = n_('%d fail', '%d fail', fails) if fails else '' if tested else str(count)
+            fits = free + t.small.measure(text) <= end
+            self.create_text(x0, t.px(41), text=name, anchor='nw', font=t.strong, fill=t['fail' if fails and not fits else 'ink'], tags='label')
+            if text and fits:
+                self.create_text(free, t.px(41) + (t.strong.metrics('ascent') - t.small.metrics('ascent')), text=text, anchor='nw', font=t.small,
+                                 fill=t['fail' if fails else 'muted'], tags='label')
+                free += t.small.measure(text) + t.px(5)
+            self.chapters.append((x0, max(free, end), name))
 
     def refresh(self, number):
         for i, s in enumerate(self.settings):
@@ -332,9 +472,9 @@ class Strip(tk.Canvas):
     def choose(self, number):
         self.chosen = number
         for i, s in enumerate(self.settings):
-            if s.number == number:
-                x0, x1 = self._span(i)
-                self.coords(self.pointer, x0 - self.theme.px(1), self.theme.px(33), x1 + self.theme.px(1), self.theme.px(36))
+            if s.number == number and i < len(self.spans):
+                x0, x1 = self.spans[i]
+                self.coords(self.pointer, x0 - self.theme.px(1), self.theme.px(35), x1 + self.theme.px(1), self.theme.px(38))
                 return
         self.coords(self.pointer, -9, -9, -9, -9)
 
@@ -395,7 +535,7 @@ class Hint(ttk.Entry):
 
     def __init__(self, parent, theme, hint, on_change, **kw):
         super().__init__(parent, font=theme.body, **kw)
-        self.hint = ttk.Label(self, text=hint, style='Surface.Muted.TLabel', cursor='xterm')
+        self.hint = ttk.Label(self, text=hint, style='Field.TLabel' if 'Side' in str(kw.get('style', '')) else 'Surface.Muted.TLabel', cursor='xterm')
         self.on_change = on_change
         self.hint.bind('<Button-1>', lambda e: self.focus_set())
         self.bind('<KeyRelease>', self._changed)
@@ -426,7 +566,7 @@ def scrolled(parent, theme, widget_class, frame_style='Surface.TFrame', **kw):
     frame = ttk.Frame(parent, style=frame_style)
     widget = widget_class(frame, **kw)
     bar = ttk.Scrollbar(frame, orient='vertical', command=widget.yview, 
-                        style='Window.Vertical.TScrollbar' if frame_style == 'TFrame' else 'Vertical.TScrollbar')
+                        style={'TFrame': 'Window.', 'Side.TFrame': 'Side.'}.get(frame_style, '') + 'Vertical.TScrollbar')
     bar.pack(side='right', fill='y')
     widget.pack(side='left', fill='both', expand=True)
 
@@ -490,10 +630,15 @@ def text_box(parent, theme, editable=False, **kw):
             return
         text.configure(bg=theme['surface'], fg=theme['ink'], insertbackground=theme['ink'] if editable else theme['surface'], selectbackground=theme['select'],
                        selectforeground=theme['ink'], inactiveselectbackground=theme['select'])
+        text.tag_configure('result', font=theme.strong)
         text.tag_configure('heading', font=theme.strong, spacing1=theme.px(12), spacing3=theme.px(3))
         text.tag_configure('code', font=theme.mono, background=theme['sunken'], lmargin1=theme.px(8), lmargin2=theme.px(20),
                            lmargincolor=theme['sunken'], wrap='char')
         text.tag_configure('muted', foreground=theme['muted'])
+        # The result of a setting, on a band in its color
+        for name, back in (('pass', 'good'), ('fail', 'bad'), ('manual', 'other'), ('accepted', 'other')):
+            text.tag_configure('band-' + name, background=theme[back], lmargin1=theme.px(8), lmargin2=theme.px(8), lmargincolor=theme[back], rmargin=theme.px(6),
+                               rmargincolor=theme[back], spacing1=theme.px(3), spacing3=theme.px(3))
         for name in ('pass', 'fail', 'review', 'manual', 'accepted'):
             text.tag_configure(name, foreground=theme[name])
     recolor()

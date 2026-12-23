@@ -8,6 +8,10 @@
   "%d akzeptierte Einstellung wird ausgelassen.",
   "%d akzeptierte Einstellungen werden ausgelassen."
  ],
+ "%d better": [
+  "%d besser",
+  "%d besser"
+ ],
  "%d fail": [
   "%d nicht erfüllt",
   "%d nicht erfüllt"
@@ -34,6 +38,7 @@
  ],
  "%d of %d checked settings pass.": "%d von %d geprüften Einstellungen sind erfüllt.",
  "%d of %d shown": "%d von %d angezeigt",
+ "%d of %d tests pass": "%d von %d Tests erfüllt",
  "%d only for a profile": [
   "%d nur für ein Profil",
   "%d nur für ein Profil"
@@ -144,6 +149,10 @@
   "%d angehakte Einstellung anwenden",
   "%d angehakte Einstellungen anwenden"
  ],
+ "Apply every ready setting (%d)": [
+  "Jede bereite Einstellung anwenden (%d)",
+  "Jede bereite Einstellung anwenden (%d)"
+ ],
  "Apply settings": "Einstellungen anwenden",
  "Applying": "Wird angewendet",
  "Applying %s": "Wende an: %s",
@@ -160,6 +169,7 @@
   "%d angehakte Einstellung prüfen",
   "%d angehakte Einstellungen prüfen"
  ],
+ "Audit again": "Erneut prüfen",
  "Audit all": "Alle prüfen",
  "Audit as administrator": "Als Administrator prüfen",
  "Audit by itself": "Von selbst prüfen",
@@ -180,7 +190,6 @@
  "Before": "Vorher",
  "Benchmark content by the Center for Internet Security (CIS), shared under CC BY-NC-SA 4.0 and changed: see NOTICE.md in on404/CIS-Benchmarks-Scripts. This report is not made or endorsed by CIS.": "Inhalt des Benchmarks vom Center for Internet Security (CIS), geteilt unter CC BY-NC-SA 4.0 und verändert: siehe NOTICE.md in on404/CIS-Benchmarks-Scripts. Dieser Bericht stammt nicht von CIS und wird von CIS nicht unterstützt.",
  "Benchmarks": "Benchmarks",
- "Benchmarks of %s": "Benchmarks vom %s",
  "Better": "Besser",
  "BitLocker": "BitLocker",
  "By hand": "Von Hand",
@@ -204,6 +213,7 @@
  "Chosen by you": "Von dir gewählt",
  "Clear ticks": "Haken entfernen",
  "Close": "Schließen",
+ "Colors": "Farben",
  "Commands": "Befehle",
  "Commands from these steps. Lines can be broken by the PDF, so read and correct them first.": "Befehle aus diesen Schritten. Das PDF kann Zeilen zerrissen haben, also lies und korrigiere sie zuerst.",
  "Commands of %d setting": [
@@ -215,10 +225,12 @@
  "Computer": "Computer",
  "Connecting": "Verbinden",
  "Continue": "Weiter",
+ "Copied": "Kopiert",
  "Copied.": "Kopiert.",
+ "Copy": "Kopieren",
  "Copy commands": "Befehle kopieren",
  "Copy the line that runs the script": "Zeile kopieren, die das Skript startet",
- "Dark colors": "Dunkle Farben",
+ "Dark": "Dunkel",
  "Date": "Datum",
  "December": "Dezember",
  "Delete": "Löschen",
@@ -244,13 +256,16 @@
  "Find a benchmark": "Benchmark suchen",
  "Find a setting": "Einstellung suchen",
  "Fix": "Lösung",
+ "Fix %d setting that fails": [
+  "%d nicht erfüllte Einstellung beheben",
+  "%d nicht erfüllte Einstellungen beheben"
+ ],
  "Folder for reports and backups": "Ordner für Berichte und Sicherungen",
  "Folder to back up as well": "Weiterer Ordner für die Sicherung",
  "Folder with the benchmarks": "Ordner mit den Benchmarks",
  "Friday": "Freitag",
  "From": "Von",
  "Get the benchmarks": "Benchmarks holen",
- "Get them with the Benchmarks menu at the bottom.": "Hole sie über das Menü „Benchmarks“ unten.",
  "GitHub answered with error %d.": "GitHub antwortete mit Fehler %d.",
  "GitHub could not be reached: %s": "GitHub ist nicht erreichbar: %s",
  "GitHub gave an answer the app does not understand.": "Die App versteht die Antwort von GitHub nicht.",
@@ -272,11 +287,13 @@
  "January": "Januar",
  "July": "Juli",
  "June": "Juni",
+ "Language": "Sprache",
  "Last audit": "Letzte Prüfung",
  "Level": "Stufe",
  "Level 1": "Stufe 1",
  "Level 2": "Stufe 2",
- "Light colors": "Helle Farben",
+ "Light": "Hell",
+ "Like the system": "Wie das System",
  "Linux, macOS or Unix, over SSH": "Linux, macOS oder Unix, über SSH",
  "Look at it again on (optional, year-month-day)": "Wieder ansehen am (optional, Jahr-Monat-Tag)",
  "Look for newer benchmarks": "Nach neueren Benchmarks suchen",
@@ -289,6 +306,7 @@
  "More": "Mehr",
  "Name in the list (optional)": "Name in der Liste (optional)",
  "Next Generation": "Next Generation",
+ "No computers yet. Add the first one below.": "Noch keine Computer. Füge unten den ersten hinzu.",
  "No script does this. The steps are under Fix.": "Kein Skript macht das. Die Schritte stehen unter Lösung.",
  "No test for this one. Use \"Check by hand\" to go through the steps.": "Dafür gibt es keinen Test. „Von Hand prüfen“ führt dich durch die Schritte.",
  "None of these": "Nichts davon",
@@ -303,9 +321,11 @@
  "Number": "Nummer",
  "October": "Oktober",
  "Off": "Aus",
+ "Only %s": "Nur %s",
  "Only for domain controllers.": "Nur für Domänencontroller.",
  "Only for member servers.": "Nur für Mitgliedsserver.",
  "Only with the %s profile.": "Nur mit dem Profil %s.",
+ "Open": "Öffnen",
  "Other changes": "Andere Änderungen",
  "Other computers": "Andere Computer",
  "Pass": "Erfüllt",
@@ -327,8 +347,8 @@
  "References": "Quellen",
  "Remove %s from the list? The reports stay in the results folder.": "%s aus der Liste entfernen? Die Berichte bleiben im Ergebnisordner.",
  "Remove from the list": "Aus der Liste entfernen",
+ "Reports and backups": "Berichte und Sicherungen",
  "Reports are in %s": "Die Berichte sind in %s",
- "Reports: %s": "Berichte: %s",
  "Restart as administrator": "Als Administrator neu starten",
  "Result": "Ergebnis",
  "Result of each setting, in order": "Ergebnis jeder Einstellung, der Reihe nach",
@@ -359,6 +379,7 @@
  "September": "September",
  "Server": "Server",
  "Setting": "Einstellung",
+ "Settings": "Einstellungen",
  "Show archived versions": "Archivierte Versionen zeigen",
  "Show output": "Ausgabe zeigen",
  "Show results": "Ergebnisse zeigen",
