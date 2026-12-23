@@ -1,9 +1,10 @@
 # Make a release of the app
 
 1. Put the new number in `cisgui/__init__.py` and write what is new in `CHANGELOG.md`, under a heading with the same number. Push it to `main`.
-2. On GitHub, open **Actions**, **release**, and press **Run workflow**.
+2. Wait until the **test** run of that commit is green.
+3. On GitHub, open **Actions**, **release**, and press **Run workflow**.
 
-`.github/workflows/release.yml` tests and builds the app on Windows, macOS and Linux, adds `SHA256SUMS` and a proof of where it was built, and publishes the release with a tag such as `v1.1.0`. When a test fails, nothing is published. Pushing the tag yourself does the same.
+`.github/workflows/release.yml` takes the apps from that test run, adds `SHA256SUMS` and a proof that they come from this repo, and publishes the release with a tag such as `v1.1.0`. It takes about a minute. Without a green test run it tests and builds everything first, and publishes nothing when a test fails. Pushing the tag yourself does the same.
 
 This works without certificates. The apps are not signed then, so Windows SmartScreen and macOS Gatekeeper warn before they open them. The steps that sign run by themselves once the secrets below exist (Settings, Secrets and variables, Actions).
 

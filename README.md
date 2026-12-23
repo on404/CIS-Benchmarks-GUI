@@ -11,14 +11,14 @@ The benchmarks and the scripts are not in this repo. They are in [on404/CIS-Benc
 
 ## Open it
 
-**Without Python:** download the app for Windows, macOS or Linux from [Releases](https://github.com/on404/CIS-Benchmarks-GUI/releases). The apps are not signed, so Windows and macOS warn before they open them.
+**Without Python:** download the app for Windows, macOS or Linux from [Releases](https://github.com/on404/CIS-Benchmarks-GUI/releases). The apps are not signed, so Windows and macOS warn the first time. The release says how to open them anyway.
 
 **With Python**, from a copy of this repo:
 
 | System | How to open it |
 | --- | --- |
 | Windows | Double-click `start-gui.cmd`. It offers to install Python when there is none |
-| macOS | Double-click `start-gui.command`. The first time after a download, right-click it and choose Open |
+| macOS | Double-click `start-gui.command`. When macOS blocks it, go to System Settings, Privacy & Security, and press **Open Anyway** |
 | Linux, BSD, Unix | `./start-gui.sh`. It says which package to install when Tk is missing, such as `python3-tk` |
 
 This needs Python 3.8 or newer with Tk 8.6, and nothing else. To make an app that runs without Python, run this on the system it is for:

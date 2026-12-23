@@ -6,6 +6,11 @@ A window for the CIS benchmarks in [on404/CIS-Benchmarks-Scripts](https://github
 | macOS | `...-macOS.zip` | Unzip it, then open `CIS-Benchmarks.app` |
 | Linux | `...-Linux.tar.gz` | Unpack it, then run `./CIS-Benchmarks` |
 
+The apps are not signed, so the system warns the first time:
+
+- **Windows:** press **More info**, then **Run anyway**.
+- **macOS:** try to open it once, then go to System Settings, Privacy & Security, and press **Open Anyway**.
+
 Check a download: compare it with `SHA256SUMS`, or run `gh attestation verify FILE --repo OWNER/REPO`, which proves that it was built from this repo.
 
 Hardening can lock you out of a computer or break software. Test on a virtual machine with a snapshot first.

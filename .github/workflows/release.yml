@@ -1,7 +1,8 @@
 name: release
 
-# Actions, release, Run workflow: tests and builds the app on Windows, macOS and Linux, and publishes a release with the
-# version in cisgui/__init__.py. Pushing a tag such as v1.1.0 does the same. tools/RELEASING.md has how to add certificates.
+# Actions, release, Run workflow: publishes a release with the version in cisgui/__init__.py. It takes the apps from the test
+# run of this commit when that passed, so it does not wait for a Mac again. When there is no such run, or when there are
+# certificates to sign with, it tests and builds first. Pushing a tag such as v1.1.0 does the same as the button.
 on:
   workflow_dispatch:
   push:
@@ -15,8 +16,12 @@ jobs:
     name: Check the version
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read           # find the test run
     outputs:
       number: ${{ steps.version.outputs.number }}
+      tested: ${{ steps.version.outputs.tested }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -24,6 +29,7 @@ jobs:
       - id: version
         env:
           GH_TOKEN: ${{ github.token }}
+          CAN_SIGN: ${{ secrets.AZURE_CLIENT_SECRET != '' || secrets.APPLE_CERTIFICATE != '' }}
         run: |
           number=$(python3 cis_gui.py --version | sed 's/.* //')
           if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$number" ]; then
@@ -34,9 +40,18 @@ jobs:
           fi
           grep -qx "## $number" CHANGELOG.md || { echo "::error::CHANGELOG.md has no part about $number"; exit 1; }
           echo "number=$number" >> "$GITHUB_OUTPUT"
+          # Only a push to main counts: a pull request from someone else can hold other code
+          tested=
+          if [ "$CAN_SIGN" != true ]; then
+            tested=$(gh run list --workflow test.yml --commit "$GITHUB_SHA" --branch main --event push --status success --limit 1 \
+              --json databaseId --jq '.[0].databaseId // empty')
+          fi
+          echo "tested=$tested" >> "$GITHUB_OUTPUT"
+          echo "Apps from test run: ${tested:-none, so they are built now}" >> "$GITHUB_STEP_SUMMARY"
 
   build:
     needs: version
+    if: needs.version.outputs.tested == ''
     uses: ./.github/workflows/test.yml
     with:
       sign: true
@@ -45,12 +60,14 @@ jobs:
   release:
     name: Publish the release
     needs: [version, build]
+    if: ${{ !cancelled() && needs.version.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
       contents: write         # make the release
       id-token: write         # sign the proof of where the files were built
       attestations: write
+      actions: read           # take the apps from the test run
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -58,6 +75,9 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: apps
+          pattern: CIS-Benchmarks-*
+          run-id: ${{ needs.version.outputs.tested || github.run_id }}
+          github-token: ${{ github.token }}
       - name: Name the files and count their checksums
         env:
           NUMBER: ${{ needs.version.outputs.number }}
