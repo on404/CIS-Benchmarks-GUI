@@ -24,7 +24,8 @@ The `test` workflow runs all of this on Ubuntu, Windows and macOS for every push
 | `cisgui/auditscript.py` | Tests from the audit steps in the benchmark text |
 | `cisgui/reports.py`, `store.py` | Results, comparisons, decisions |
 | `cisgui/headless.py`, `schedule.py`, `remote.py` | Audits without the window, on a schedule, and of other computers |
-| `cisgui/app.py`, `actions.py`, `windows.py`, `dialogs.py`, `theme.py` | The window |
+| `cisgui/app.py`, `overview.py`, `rows.py`, `actions.py`, `windows.py`, `dialogs.py` | The window, its first page, the list, what the buttons do, and the other windows |
+| `cisgui/theme.py`, `draw.py` | Colors, fonts, controls, icons and the score ring |
 
 ## Rules
 

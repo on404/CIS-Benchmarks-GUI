@@ -55,6 +55,21 @@ def number_key(number):
     return [(0, int(x), '') if x.isdigit() else (1, 0, x) for x in re.split(r'[.\-]', number)]
 
 
+PLAIN = set('a access all an at audit auditing authentication auto automatic events filesystem idle inactive local login logging minimum maximum no only '
+            'package password permissions remote rate root running session source strong successful system the time unsuccessful update updates users weak'.split())
+
+
+def short(title):
+    """Nearly every title starts with "Ensure" or "The operating system must" and ends with "(Automated)". Without them the list is
+    easier to scan. The details have the full title"""
+    text = re.sub(r' \((Automated|Manual)\)$', '', title)
+    text = re.sub(r'^Ensure (?:that )?', '', text)
+    text = re.sub(r'^[A-Z][A-Z0-9]{2,}-\d[\w-]* (?=\S)', '', text)               # the ID of a STIG, such as UBTU-24-100030
+    text = re.sub(r'^The operating system must ', 'Must ', text)
+    first = text.split(' ')[0]
+    return text[:1].upper() + text[1:] if first in PLAIN else text
+
+
 class Setting:
     """One recommendation as a script holds it, or as only the JSON holds it (state 'hand')."""
     __slots__ = ('number', 'title', 'state', 'role', 'reason', 'code', 'check', 'script')

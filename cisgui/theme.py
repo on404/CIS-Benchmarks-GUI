@@ -1,27 +1,26 @@
 """Colors, fonts and the few widgets Tk does not have: the setting strip, tick marks, segments and dialogs."""
-import base64
 import os
 import platform
-import struct
 import subprocess
 import tkinter as tk
-import zlib
 from tkinter import font as tkfont
 from tkinter import ttk
 
+from . import draw
+from .draw import in_box, rgb
 from .i18n import _, n_
 
 LIGHT = dict(window='#f1f4f7', surface='#ffffff', sunken='#f4f6f9', ink='#17212b', muted='#566370', line='#d5dde5',
              accepted='#a9771f', accent='#1d5a94', on_accent='#ffffff', accent_hover='#174a7b', select='#dbe8f4', hover='#e4eaf0',
-             off='#9aa6b2', none='#b7c1cb', manual='#64748c', review='#8a5a0c', bad='#fbeceb', good='#e9f5ee', other='#f1f3f6',
+             off='#9aa6b2', none='#c3ccd5', manual='#5d6d84', todo='#a5b3c4', review='#8a5a0c', bad='#fbe9e7', good='#e3f3ea', other='#e9edf3', warm='#f7efdd',
              side='#16304a', side_ink='#dbe5ee', side_muted='#9db3c7', side_select='#2a5177', side_field='#21405d',
              **{'pass': '#2c7a4b', 'fail': '#b3261e'})
 DARK = dict(window='#141b23', surface='#1d2630', sunken='#18202a', ink='#e3e9ef', muted='#98a6b4', line='#33404d',
             accepted='#c99a45', accent='#8bb8e0', on_accent='#0e1a26', accent_hover='#a6caea', select='#2b3f54', hover='#26313d',
-            off='#66737f', none='#4a5866', manual='#8c9fba', review='#dba94e', bad='#3a2527', good='#1e352a', other='#25303b',
+            off='#66737f', none='#445260', manual='#9fb0c6', todo='#64768c', review='#dba94e', bad='#43282a', good='#1e3a2c', other='#2c3947', warm='#3d3220',
             side='#0d131a', side_ink='#cfd9e3', side_muted='#8b9aa8', side_select='#223649', side_field='#1a242e',
             **{'pass': '#5dbb84', 'fail': '#f0857c'})
-RESULT_COLOR = {'pass': 'pass', 'done': 'pass', 'fail': 'fail', 'failed': 'fail', 'manual': 'manual', 'accepted': 'accepted', '': 'none'}
+RESULT_COLOR = {'pass': 'pass', 'done': 'pass', 'fail': 'fail', 'failed': 'fail', 'manual': 'todo', 'accepted': 'accepted', '': 'none'}
 
 
 def system_is_dark():
@@ -44,7 +43,7 @@ class Theme:
         self.mac = platform.system() == 'Darwin'
         self.scale = 1.0 if self.mac else max(1.0, root.winfo_fpixels('1i') / 96.0)
         self.listeners = []         # called after a change between light and dark
-        self._images, self._parts = {}, {}
+        self._images, self._parts, self._icons = {}, {}, {}
         families = set(tkfont.families(root))
         if self.mac or os.name == 'nt':
             sans = 'Segoe UI' if os.name == 'nt' and 'Segoe UI' in families else tkfont.nametofont('TkDefaultFont').actual('family')
@@ -56,9 +55,10 @@ class Theme:
         size = 13 if self.mac else 10
         self.body = tkfont.Font(root, family=sans, size=size)
         self.strong = tkfont.Font(root, family=sans, size=size, weight='bold')
-        self.title = tkfont.Font(root, family=sans, size=size + 7, weight='bold')
+        large = 'Segoe UI Variable Display' if 'Segoe UI Variable Display' in families and os.name == 'nt' else sans
+        self.title = tkfont.Font(root, family=large, size=size + 8, weight='bold')
         self.heading = tkfont.Font(root, family=sans, size=size + 2, weight='bold')
-        self.score = tkfont.Font(root, family=sans, size=size + 18, weight='bold')
+        self.score = tkfont.Font(root, family=large, size=size + 16, weight='bold')
         self.small = tkfont.Font(root, family=sans, size=size - 1)
         self.mono = tkfont.Font(root, family=mono, size=size)
         self.style = ttk.Style(root)
@@ -80,7 +80,7 @@ class Theme:
 
             def picture(look):
                 fill, line = [self[c] if c else None for c in look]
-                return rounded(self.root, self.px(tile), self.px(radius), self[back], fill, line, max(1.0, self.scale))
+                return draw.rounded(self.root, self.px(tile), self.px(tile), self.px(radius), self[back], fill, line, max(1.0, self.scale))
             pictures = [picture(normal)] + [picture(look) for _state, look in states]
             self._parts[full] = pictures
             self.style.element_create(full, 'image', pictures[0], *[state + (image,) for (state, _look), image in zip(states, pictures[1:])],
@@ -97,7 +97,7 @@ class Theme:
                                       [(kind + '.label', {'sticky': options.get('anchor', '') + 'ns', 'side': 'left', 'expand': 1})]})]
         s.layout(name, [(part, {'sticky': 'nswe', 'children': label})])
         s.configure(name, background=c[back], foreground=c[ink], padding=tuple(px(n) for n in padding), anchor=options.get('anchor') or 'center', width=0,
-                    borderwidth=0, relief='flat', arrowcolor=c[ink], arrowsize=px(4), arrowpadding=px(5), font=self.body)
+                    borderwidth=0, relief='flat', arrowcolor=c[ink], arrowsize=px(4), arrowpadding=px(5), font=self.body, space=px(7))
         # The color behind stays the same in every state: the rounded part has the state
         s.map(name, background=[], foreground=[('disabled', c['off'])], lightcolor=[], darkcolor=[], bordercolor=[], relief=[], arrowcolor=[('disabled', c['off'])])
 
@@ -105,6 +105,9 @@ class Theme:
         self.dark = dark
         self.colors = c = DARK if dark else LIGHT
         self._images.clear()
+        self._icons = {name: found for name, found in self._icons.items() if found[0].winfo_exists()}
+        for widget, name, color, size in list(self._icons.values()):
+            self.icon(widget, name, color, size)
         px, s = self.px, self.style
         self.root.configure(bg=c['window'])
         s.configure('.', background=c['window'], foreground=c['ink'], font=self.body, borderwidth=0, focuscolor=c['accent'],
@@ -144,15 +147,24 @@ class Theme:
         self.button_style('Primary.TButton', 'window', 'on_accent', ('accent', 'accent'), ('accent_hover', 'accent_hover'), ('accent_hover', 'accent_hover'),
                           off, focus='ink')
         self.button_style('Link.TButton', 'window', 'accent', (None, None), ('hover', None), ('select', None), padding=(6, 3))
+        self.button_style('Surface.Link.TButton', 'surface', 'ink', (None, None), ('hover', None), ('select', None), padding=(8, 4), anchor='w')
+        self.button_style('Surface.Primary.TButton', 'surface', 'on_accent', ('accent', 'accent'), ('accent_hover', 'accent_hover'), ('accent_hover', 'accent_hover'),
+                          off, focus='ink')
         self.button_style('Fail.Link.TButton', 'surface', 'fail', (None, None), ('bad', None), ('bad', None), padding=(6, 2))
         self.button_style('Side.TButton', 'side', 'side_ink', (None, None), ('side_field', None), ('side_select', None), focus='side_muted',
                           padding=(9, 6), anchor='w')
+        # Chips: a few words on a color
+        for name, fill, ink in (('Good', 'good', 'pass'), ('Bad', 'bad', 'fail'), ('Warm', 'warm', 'accepted'), ('Other', 'other', 'muted')):
+            name += '.Chip.TLabel'
+            s.layout(name, [(self.part(name.lower(), 'surface', (fill, None), radius=8), {'sticky': 'nswe', 'children': [
+                ('Label.padding', {'sticky': 'nswe', 'children': [('Label.label', {'sticky': 'nswe'})]})]})])
+            s.configure(name, background=c['surface'], foreground=c[ink], font=self.small, padding=(px(9), px(2), px(9), px(3)))
         # Segments: a row of choices. The chosen one stands out from the color behind it
         for name, back, chosen in (('Segment.TRadiobutton', 'window', ('surface', 'line')), ('Surface.Segment.TRadiobutton', 'surface', ('select', None))):
             part = self.part(name.lower(), back, (None, None), (('selected', 'focus'), (chosen[0], 'accent')), (('selected',), chosen), (('focus',), (None, 'accent')),
                              (('active',), ('hover', None)))
             s.layout(name, [(part, {'sticky': 'nswe', 'children': [('Radiobutton.padding', {'sticky': 'nswe', 'children': [('Radiobutton.label', {'sticky': 'nswe'})]})]})])
-            s.configure(name, background=c[back], foreground=c['muted'], borderwidth=0, padding=(px(10), px(5)))
+            s.configure(name, background=c[back], foreground=c['muted'], borderwidth=0, padding=(px(10), px(5)), space=px(7))
             s.map(name, background=[], foreground=[('selected', c['ink']), ('active', c['ink'])])
         for name, back, normal, ink in (('TEntry', 'window', ('surface', 'line'), 'ink'), ('Side.TEntry', 'side', ('side_field', None), 'side_ink')):
             part = self.part(name.lower(), back, normal, (('focus',), (normal[0], 'accent' if back == 'window' else 'side_muted')))
@@ -168,10 +180,9 @@ class Theme:
             s.map(part, background=[('active', c['muted']), ('disabled', c['surface'])],
                   lightcolor=[('disabled', c['surface'])], darkcolor=[('disabled', c['surface'])])
             s.configure('Window.' + part, troughcolor=c['window'], bordercolor=c['window'])
+            s.map('Window.' + part, background=[('disabled', c['window']), ('active', c['muted'])], lightcolor=[('disabled', c['window'])], darkcolor=[('disabled', c['window'])])
             s.configure('Side.' + part, troughcolor=c['side'], bordercolor=c['side'], background=c['side_select'], lightcolor=c['side_select'], darkcolor=c['side_select'])
             s.map('Side.' + part, background=[('active', c['side_muted'])], lightcolor=[], darkcolor=[])
-        s.configure('TProgressbar', background=c['accent'], troughcolor=c['line'], bordercolor=c['line'], lightcolor=c['accent'],
-                    darkcolor=c['accent'], thickness=px(6))
         s.configure('TPanedwindow', background=c['window'])
         s.configure('Sash', sashthickness=px(10), gripcount=0, background=c['window'], bordercolor=c['window'])
         row = self.body.metrics('linespace') + px(10)
@@ -185,10 +196,6 @@ class Theme:
         s.configure('Side.Treeview', background=c['side'], fieldbackground=c['side'], foreground=c['side_ink'], indent=px(12))
         s.configure('Side.Treeview.Item', indicatorsize=px(8), indicatormargins=(px(4), 0, px(6), 0), foreground=c['side_muted'])
         s.map('Side.Treeview', background=[('selected', c['side_select'])], foreground=[('selected', '#ffffff')])
-        # The table of settings draws its own arrows, in the picture in front of a chapter
-        s.layout('Settings.Treeview.Item', [('Treeitem.padding', {'sticky': 'nswe', 'children': [
-            ('Treeitem.image', {'side': 'left', 'sticky': ''}), ('Treeitem.text', {'side': 'left', 'sticky': ''})]})])
-        s.configure('Settings.Treeview', indent=0)
         s.configure('Compare.Treeview', indent=px(14))
         s.configure('Compare.Treeview.Item', indicatorsize=px(9), indicatormargins=(px(4), 0, px(5), 0))
         for call in self.listeners:
@@ -205,6 +212,10 @@ class Theme:
             handle = ctypes.windll.user32.GetParent(self.root.winfo_id())
             value = ctypes.c_int(1 if self.dark else 0)
             ctypes.windll.dwmapi.DwmSetWindowAttribute(handle, 20, ctypes.byref(value), ctypes.sizeof(value))
+            for part, name in ((35, 'window'), (36, 'ink')):        # Windows 11 only: the bar and its text in the colors of the window
+                red, green, blue = rgb(self[name])
+                value = ctypes.c_int(red | green << 8 | blue << 16)
+                ctypes.windll.dwmapi.DwmSetWindowAttribute(handle, part, ctypes.byref(value), ctypes.sizeof(value))
         except (AttributeError, OSError):
             pass
 
@@ -215,6 +226,25 @@ class Theme:
         key = (ticked, state, result)
         if key not in self._images:
             self._images[key] = self._paint(ticked, state, self['muted' if state in ('open', 'closed') else RESULT_COLOR.get(result, 'none')])
+        return self._images[key]
+
+    def picture(self, name, color, size=16):
+        key = ('icon', name, color, size)
+        if key not in self._images:
+            self._images[key] = draw.icon(self.root, name, self.px(size), self[color])
+        return self._images[key]
+
+    def icon(self, widget, name, color='muted', size=16):
+        """Give a button or label an icon. It gets the new color by itself when the app goes from light to dark"""
+        self._icons[str(widget)] = (widget, name, color, size)
+        widget.configure(image=(self.picture(name, color, size), 'disabled', self.picture(name, 'off', size)), compound='left')
+
+    def pill(self, width, fill, back):
+        """The color behind a result"""
+        key = ('pill', width, fill, back)
+        if key not in self._images:
+            high = self.small.metrics('linespace') + self.px(5)
+            self._images[key] = draw.rounded(self.root, width, high, high // 2 - 1, self[back], self[fill], None, 1)
         return self._images[key]
 
     def box(self, ticked, is_round=False):
@@ -294,49 +324,6 @@ def icon_image(root, size):
             if not p[3]:
                 root.tk.call(image, 'transparency', 'set', x, y, 1)
     return image
-
-
-def rounded(root, size, radius, back, fill, line, edge):
-    """A square picture with round, smooth corners on the color behind it. Tk repeats its middle to fill a widget of any size.
-    It is large, and has no see-through parts, because Tk on Windows is slow with those and with many repeats."""
-    back = rgb(back)
-    inner = rgb(fill) if fill else back
-    outer = rgb(line) if line else inner
-    points = (0.125, 0.375, 0.625, 0.875)
-
-    def pixel(x, y):
-        mix = [0, 0, 0]
-        for v in points:
-            for u in points:
-                color = back
-                if in_box(x + u, y + v, 0, 0, size, size, radius):
-                    color = inner if in_box(x + u, y + v, edge, edge, size - edge, size - edge, max(0, radius - edge)) else outer
-                for i in range(3):
-                    mix[i] += color[i]
-        return bytes(m // 16 for m in mix)
-
-    # All places between the corners look the same, so only the corners have to be worked out
-    corner, middle = radius + 1, size - 2 * (radius + 1)
-
-    def row(y):
-        return b'\0' + b''.join(pixel(x, y) for x in range(corner)) + pixel(corner, y) * middle + b''.join(pixel(x, y) for x in range(size - corner, size))
-    rows = [row(y) for y in range(corner)] + [row(corner)] * middle + [row(y) for y in range(size - corner, size)]
-
-    def chunk(kind, body):
-        return struct.pack('>I', len(body)) + kind + body + struct.pack('>I', zlib.crc32(kind + body) & 0xffffffff)
-    data = b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', size, size, 8, 2, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(b''.join(rows))) + chunk(b'IEND', b'')
-    return tk.PhotoImage(master=root, data=base64.b64encode(data), format='png')
-
-
-def rgb(color):
-    return tuple(int(color[i:i + 2], 16) for i in (1, 3, 5))
-
-
-def in_box(x, y, x0, y0, x1, y1, r):
-    if not (x0 <= x <= x1 and y0 <= y <= y1):
-        return False
-    dx, dy = max(x0 + r - x, 0, x - (x1 - r)), max(y0 + r - y, 0, y - (y1 - r))
-    return dx * dx + dy * dy <= r * r
 
 
 def near_line(x, y, points):
@@ -477,6 +464,26 @@ class Strip(tk.Canvas):
                 self.coords(self.pointer, x0 - self.theme.px(1), self.theme.px(35), x1 + self.theme.px(1), self.theme.px(38))
                 return
         self.coords(self.pointer, -9, -9, -9, -9)
+
+
+class Progress(tk.Canvas):
+    """A thin bar. configure(value=...) of 1000"""
+
+    def __init__(self, parent, theme):
+        super().__init__(parent, height=theme.px(6), highlightthickness=0, borderwidth=0)
+        self.theme, self.value = theme, 0
+        self.bind('<Configure>', lambda e: self.draw())
+        theme.listeners.append(self.draw)
+
+    def show(self, value):
+        self.value = min(1000, max(0, value))
+        self.draw()
+
+    def draw(self):
+        if self.winfo_exists():
+            self.delete('all')
+            self.configure(bg=self.theme['line'])
+            self.create_rectangle(0, 0, self.winfo_width() * self.value / 1000.0, self.theme.px(6), fill=self.theme['accent'], width=0)
 
 
 class Flow(ttk.Frame):

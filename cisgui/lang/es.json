@@ -12,6 +12,10 @@
   "%d mejoró",
   "%d mejoraron"
  ],
+ "%d by hand": [
+  "%d a mano",
+  "%d a mano"
+ ],
  "%d fail": [
   "%d no cumple",
   "%d no cumplen"
@@ -38,7 +42,6 @@
  ],
  "%d of %d checked settings pass.": "Cumplen %d de %d ajustes probados.",
  "%d of %d shown": "%d de %d a la vista",
- "%d of %d tests pass": "%d de %d pruebas cumplen",
  "%d only for a profile": [
   "%d solo para un perfil",
   "%d solo para un perfil"
@@ -48,6 +51,10 @@
   "%d cumplen"
  ],
  "%d pass, %d fail, %d to check by hand, %d accepted": "%d cumplen, %d no cumplen, %d por comprobar a mano, %d aceptados",
+ "%d ready": [
+  "%d listo",
+  "%d listos"
+ ],
  "%d ready to apply (tall marks)": [
   "%d listo para aplicar (marca alta)",
   "%d listos para aplicar (marcas altas)"
@@ -59,6 +66,10 @@
  "%d setting": [
   "%d ajuste",
   "%d ajustes"
+ ],
+ "%d setting got worse": [
+  "%d ajuste empeoró",
+  "%d ajustes empeoraron"
  ],
  "%d setting is marked review. Read its commands first: they can stop software or lock you out.": [
   "%d ajuste está marcado para revisar. Lee antes sus comandos: pueden parar programas o dejarte sin acceso.",
@@ -84,6 +95,10 @@
   "%d a mano (punto)",
   "%d a mano (puntos)"
  ],
+ "%d to review": [
+  "%d por revisar",
+  "%d por revisar"
+ ],
  "%d to review first (short marks)": [
   "%d por revisar antes (marca corta)",
   "%d por revisar antes (marcas cortas)"
@@ -96,6 +111,7 @@
   "%d se aceptó.",
   "%d se aceptaron."
  ],
+ "%d%% in the audit before, %d%% now.": "%d%% en la auditoría anterior, %d%% ahora.",
  "%s can have letters, numbers and . _ - / : @ , + = %% ~ but cannot start with a hyphen.": "%s puede tener letras, números y . _ - / : @ , + = %% ~ pero no puede empezar por un guion.",
  "%s cannot have a space here, because the command has it without quotes.": "%s no puede llevar espacios aquí, porque el comando lo tiene sin comillas.",
  "%s is %s, should be %s": "%s es %s, debería ser %s",
@@ -122,12 +138,17 @@
  "Additional information": "Información adicional",
  "Address, such as admin@web1": "Dirección, como admin@web1",
  "Administrator rights": "Permisos de administrador",
+ "After the next audit you see here how the score changes.": "Después de la próxima auditoría verás aquí cómo cambia el resultado.",
  "All": "Todos",
  "All settings": "Todos los ajustes",
  "Also Level 2": "También el nivel 2",
  "Also back up this folder (optional)": "Copiar también esta carpeta (opcional)",
  "Also run this command when something got worse (optional). The text is on its standard input.": "Ejecutar también este comando cuando algo empeore (opcional). El texto le llega por la entrada estándar.",
  "An accepted setting no longer counts as failed, and Apply leaves it alone. The reason is in the report.": "Un ajuste aceptado ya no cuenta como incumplido y Aplicar no lo toca. El motivo aparece en el informe.",
+ "An audit compares this computer with %d setting. It changes nothing and is done in a minute or so.": [
+  "Una auditoría compara este equipo con %d ajuste. No cambia nada y tarda más o menos un minuto.",
+  "Una auditoría compara este equipo con %d ajustes. No cambia nada y tarda más o menos un minuto."
+ ],
  "An audit only reads, but this part can change the computer:\n\n%s\n\nRun it?": "Una auditoría solo lee, pero esta parte puede cambiar el equipo:\n\n%s\n\n¿Ejecutarla?",
  "And %d more. Fill those in after you copy the commands.": "Y %d más. Rellénalos después de copiar los comandos.",
  "Applied": "Aplicado",
@@ -192,8 +213,10 @@
  "Benchmarks": "Benchmarks",
  "Better": "Mejor",
  "BitLocker": "BitLocker",
+ "By chapter": "Por capítulo",
  "By hand": "A mano",
  "By hand: no script does this. The steps are under Fix.": "A mano: ningún script hace esto. Los pasos están en Solución.",
+ "By level": "Por nivel",
  "CIS audit: %d setting got worse": [
   "Auditoría CIS: %d ajuste empeoró",
   "Auditoría CIS: %d ajustes empeoraron"
@@ -203,6 +226,10 @@
  "Category II": "Categoría II",
  "Category III": "Categoría III",
  "Change": "Cambiar",
+ "Check %d by hand": [
+  "Revisar %d a mano",
+  "Revisar %d a mano"
+ ],
  "Check by hand": "Comprobar a mano",
  "Checking the password": "Comprobando la contraseña",
  "Choose": "Elegir",
@@ -248,18 +275,25 @@
  "Every recommendation": "Todas las recomendaciones",
  "Every setting here needs a review. Tick the ones you want to run.": "Aquí todos los ajustes necesitan revisión. Marca los que quieras ejecutar.",
  "Every week on": "Cada semana el",
+ "Everything that was tested passes.": "Todo lo que se probó cumple.",
  "Example: %s": "Ejemplo: %s",
  "Fail": "No cumple",
  "Failed": "No cumplen",
+ "Fails: %s": "No cumple: %s",
  "February": "febrero",
  "Fill in and run": "Rellenar y ejecutar",
  "Find a benchmark": "Buscar un benchmark",
  "Find a setting": "Buscar un ajuste",
  "Fix": "Solución",
+ "Fix %d setting": [
+  "Corregir %d ajuste",
+  "Corregir %d ajustes"
+ ],
  "Fix %d setting that fails": [
   "Corregir %d ajuste que no cumple",
   "Corregir %d ajustes que no cumplen"
  ],
+ "Fix them": "Corregir",
  "Folder for reports and backups": "Carpeta para informes y copias de seguridad",
  "Folder to back up as well": "Otra carpeta para la copia de seguridad",
  "Folder with the benchmarks": "Carpeta con los benchmarks",
@@ -279,6 +313,7 @@
  "I can restore this computer if something breaks, for example from a snapshot": "Puedo restaurar este equipo si algo falla, por ejemplo desde una instantánea",
  "Include settings only for a": "Incluir ajustes solo para",
  "It fails": "No cumple",
+ "It passed in the audit before and fails now.": "Cumplía en la auditoría anterior y ahora no.",
  "It passed in the audit before.": "Cumplía en la auditoría anterior.",
  "It passes": "Cumple",
  "It printed nothing.": "No mostró nada.",
@@ -295,6 +330,10 @@
  "Light": "Claro",
  "Like the system": "Como el sistema",
  "Linux, macOS or Unix, over SSH": "Linux, macOS o Unix, por SSH",
+ "Look at %d that fails": [
+  "Mirar %d que no cumple",
+  "Mirar %d que no cumplen"
+ ],
  "Look at it again on (optional, year-month-day)": "Volver a mirarlo el (opcional, año-mes-día)",
  "Look for newer benchmarks": "Buscar benchmarks más nuevos",
  "Looking for newer benchmarks": "Buscando benchmarks más nuevos",
@@ -307,6 +346,7 @@
  "Name in the list (optional)": "Nombre en la lista (opcional)",
  "Next Generation": "Next Generation",
  "No computers yet. Add the first one below.": "Todavía no hay equipos. Añade el primero abajo.",
+ "No script does these. The steps are under Fix.": "Ningún script los hace. Los pasos están en Solución.",
  "No script does this. The steps are under Fix.": "Ningún script hace esto. Los pasos están en Solución.",
  "No test for this one. Use \"Check by hand\" to go through the steps.": "No hay prueba para este. Usa «Comprobar a mano» para seguir los pasos.",
  "None of these": "Ninguno",
@@ -315,6 +355,8 @@
  "Not checked": "Sin probar",
  "Not run: administrator rights were not given.": "No se ejecutó: no se dieron los permisos de administrador.",
  "Note (optional)": "Nota (opcional)",
+ "Nothing fails": "Todo cumple",
+ "Nothing that was tested fails here.": "Todo lo que se probó aquí cumple.",
  "Nothing was changed: administrator rights were not given.": "No se cambió nada: no se dieron los permisos de administrador.",
  "November": "noviembre",
  "Now": "Ahora",
@@ -328,6 +370,8 @@
  "Open": "Abrir",
  "Other changes": "Otros cambios",
  "Other computers": "Otros equipos",
+ "Over time": "Evolución",
+ "Overview": "Resumen",
  "Pass": "Cumple",
  "Passed": "Cumplen",
  "Paste these into a PowerShell window that is connected to the application. There is no undo.": "Pégalos en una ventana de PowerShell conectada a la aplicación. No se puede deshacer.",
@@ -339,6 +383,7 @@
  "Put back what this run changed?\n\n%s\n\nChanges made to the same files or values after that run are lost.": "¿Restaurar lo que cambió esta ejecución?\n\n%s\n\nSe perderán los cambios posteriores en los mismos archivos o valores.",
  "Puts back the files in the backup. Packages, services and kernel settings are not undone.": "Restaura los archivos de la copia. No se deshacen paquetes, servicios ni ajustes del kernel.",
  "Puts back the old registry values and security policies.": "Restaura los valores antiguos del registro y las directivas de seguridad.",
+ "Read the commands before you apply these.": "Lee los comandos antes de aplicarlos.",
  "Reading a backup needs administrator rights.": "Leer una copia de seguridad necesita permisos de administrador.",
  "Reading the backup": "Leyendo la copia de seguridad",
  "Reading the benchmarks": "Leyendo los benchmarks",
@@ -355,6 +400,7 @@
  "Review": "Revisar",
  "Review first: %s.": "Revisar antes: %s.",
  "Review: %s": "Revisar: %s",
+ "Run": "Ejecutar",
  "Run %d more test": [
   "Ejecutar %d prueba más",
   "Ejecutar %d pruebas más"
@@ -380,6 +426,7 @@
  "Server": "Servidor",
  "Setting": "Ajuste",
  "Settings": "Configuración",
+ "Show": "Mostrar",
  "Show archived versions": "Mostrar versiones archivadas",
  "Show output": "Ver la salida",
  "Show results": "Ver resultados",
@@ -417,7 +464,10 @@
  "The password goes to sudo and is not saved.": "La contraseña va a sudo y no se guarda.",
  "The port is a number from 1 to 65535.": "El puerto es un número del 1 al 65535.",
  "The scheduler did not accept it: %s": "El programador no lo aceptó: %s",
+ "The script can apply these for you.": "El script puede aplicarlos por ti.",
+ "The script can repair what fails here. You see every setting first, and a backup is saved.": "El script puede corregir lo que no cumple aquí. Antes ves cada ajuste y se guarda una copia de seguridad.",
  "The script did not start: %s": "El script no se inició: %s",
+ "The script has no test for these. The steps are with each setting.": "El script no tiene prueba para estos. Los pasos están en cada ajuste.",
  "The ssh program is not installed on this computer.": "El programa ssh no está instalado en este equipo.",
  "The values the script sets. To change them, use Apply.": "Los valores que configura el script. Para cambiarlos, usa Aplicar.",
  "There are benchmarks from %s. This app was tested with the ones from %s, so read the commands before you apply a setting.\n\nDownload them?": "Hay benchmarks del %s. Esta aplicación se probó con los del %s, así que lee los comandos antes de aplicar un ajuste.\n\n¿Descargarlos?",
@@ -437,8 +487,11 @@
  "These commands also need changes by hand, so the app only copies them.": "Estos comandos también necesitan cambios a mano, así que la aplicación solo los copia.",
  "These commands need %s. Tick the ones you want, then copy them to that window.": "Estos comandos necesitan %s. Marca los que quieras y cópialos en esa ventana.",
  "These commands run with administrator rights.": "Estos comandos se ejecutan con permisos de administrador.",
+ "These need a decision or a value from you, so read their commands before you apply them.": "Estos necesitan una decisión o un valor tuyo, así que lee sus comandos antes de aplicarlos.",
  "These settings cannot be undone from here. Save the current configuration first.": "Estos ajustes no se pueden deshacer desde aquí. Guarda antes la configuración actual.",
  "These tests need administrator rights to read every file.": "Estas pruebas necesitan permisos de administrador para leer todos los archivos.",
+ "They come from the audit steps in the benchmark. They change nothing, but need administrator rights.": "Vienen de los pasos de auditoría del benchmark. No cambian nada, pero necesitan derechos de administrador.",
+ "They passed in the audit before and fail now.": "Cumplían en la auditoría anterior y ahora no.",
  "This audit needs administrator rights.": "Esta auditoría necesita permisos de administrador.",
  "This computer": "Este equipo",
  "This computer is new to ssh. Connect to it once in a terminal, check its key, then try again: ssh %s": "ssh aún no conoce este equipo. Conéctate una vez en un terminal, comprueba su clave y vuelve a intentarlo: ssh %s",
@@ -470,10 +523,13 @@
  "Web page": "Página web",
  "Wednesday": "miércoles",
  "What changed between two audits": "Qué cambió entre dos auditorías",
+ "What fails": "Lo que no cumple",
+ "What is in it": "Qué contiene",
  "What it can break": "Qué puede dejar de funcionar",
  "What it is": "Qué es",
  "What the script runs": "Qué ejecuta el script",
  "What the script sets": "Qué configura el script",
+ "What to do next": "Qué hacer ahora",
  "Why": "Por qué",
  "Why is it all right that this does not match the benchmark?": "¿Por qué está bien que esto no siga el benchmark?",
  "Windows needs administrator rights to audit or change these settings.": "Windows necesita permisos de administrador para auditar o cambiar estos ajustes.",
@@ -494,6 +550,7 @@
  "archived: a newer version is in this list": "archivado: hay una versión más nueva en la lista",
  "normal user": "usuario normal",
  "only from a Windows computer": "solo desde un equipo con Windows",
+ "pass": "cumple",
  "read the commands": "lee los comandos",
  "ssh ended with exit code %d.": "ssh terminó con el código %d.",
  "sudo did not accept that password, or this account may not use sudo.": "sudo no aceptó esa contraseña, o esta cuenta no puede usar sudo.",

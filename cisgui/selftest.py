@@ -22,16 +22,20 @@ def start(app):
         app.show_benchmark(benchmark, script.path)
         yield 10
         assert app.rows() == [s.number for s in app.settings] and len(app.strip.items) == len(script.settings), script.path
-        parts = [x for x in app.table.get_children() if x not in app.rows()]
+        parts = [line.key for line in app.table.lines if line.parts]
         if parts:           # fold a part, tick it, and go to a chapter of the map
-            name = parts[-1].split(' ')[1]
-            app.fold(True, name)
-            assert not app.table.item(parts[-1], 'open')
+            name, last = parts[-1].split(' ')[1], app.rows()[-1]
+            app.fold(parts[-1], True)
+            assert name in app.closed and not app.table.has(last)
             app.tick_part(name)
             assert app.ticked == {s.number for s in app.parts[name]}, name
             app.untick_all()
             app.show_chapter(app.settings[-1].number.split('.')[0])
-            assert app.table.item(parts[-1], 'open') or app.closed
+            app.select(app.settings[-1])
+            assert app.table.has(last) and app.table.chosen == last and app.setting.number == last
+            for key in ('<Up>', '<Down>', '<Left>', '<Left>', '<Right>', '<space>', '<space>', '<Prior>', '<Next>', '<Home>', '<End>'):
+                app.table.box.event_generate(key)
+            assert not app.ticked
         app.tabs.value.set('commands')
         app.show_setting()
         app.copy_text()
@@ -39,6 +43,11 @@ def start(app):
         app.find._changed()
         app.find.clear()
         yield 1
+        if app.has_overview():
+            app.show_page('overview')
+            yield 5
+            assert app.overview.inner.winfo_children(), 'the overview is empty'
+            app.show_page('list')
         for tab in list(app.tabs.buttons):
             app.tabs.value.set(tab)
             app.show_setting()
@@ -67,7 +76,9 @@ def start(app):
             yield 50
         assert len(app.benchmarks) > 500, 'only %d benchmarks' % len(app.benchmarks)
         yield 300
-        for name, part, least in (('side bar', app.side, 150), ('map', app.strip, 250), ('list', app.table, 200), ('details', app.text, 150)):
+        app.show_page('list')
+        yield 100
+        for name, part, least in (('side bar', app.side, 150), ('map', app.strip, 250), ('list', app.table.box, 200), ('details', app.text, 150)):
             assert part.winfo_ismapped() and part.winfo_width() >= app.theme.px(least), 'the %s is %d wide' % (name, part.winfo_width())
         app.show_welcome()
         yield 50
@@ -109,12 +120,39 @@ def start(app):
         if mine:
             benchmark, script = mine[0]
             app.show_benchmark(benchmark, script.path)
+            app.show_page('overview')
+            assert app.page == 'overview' and app.can_audit
             app.audit()
             while app.run:
                 yield 100
+            yield 100
+            assert app.overview.map.winfo_exists() and app.overview.numbers['pass'].winfo_ismapped(), 'no results on the overview'
+            for page in ('overview', 'list', 'overview'):
+                app.show_page(page)
+                yield 200
+                before = app.table.arranged
+                yield 300
+                assert app.table.arranged - before < 5, 'the layout goes in circles on the page %s' % page
+            kept = app.history()
+            app.past.clear()
+            assert kept == app.history(), 'the history kept an old score'
+            for step in app.next_steps():
+                assert step['title'] and step['text'] and callable(step['command'])
+            app.show_filter('fail', app.unready())
+            assert all(app.view[n].result == 'fail' for n in app.rows())
+            app.open_chapter(script.settings[-1].number.split('.')[0])
+            app.show_page('overview')
+            app.levels.value.set('*')
+            app.pick_level('*')
+            yield 100
+            assert app.page == 'overview'
+            app.levels.value.set(script.path)
+            app.pick_level(script.path)
+            app.show_page('list')
+            yield 100
             assert app.states[script.path].check, 'the audit gave no results'
             assert not app.fixable(script) or app.buttons['fix'] in app.actions.shown, 'no button to fix what fails'
-            assert app.score.winfo_manager(), 'no score'
+            assert '%' in app.scores[benchmark.folder] and '%' in app.levels.buttons[script.path].cget('text'), 'no score'
             failed = next(s for s in script.settings if app.view.get(s.number, reports.NONE).result == 'fail')
             app.decisions.accept([failed.number], 'self-test')
             app.decide(lambda: None)

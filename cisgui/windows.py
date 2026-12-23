@@ -10,7 +10,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from . import VERSION, auditscript, catalog, headless, i18n, remote, reports, runner, schedule, source, store, system
 from .i18n import N_, _, n_
-from .theme import Dialog, Segments, pick_from, scrolled, text_box
+from .theme import Dialog, Progress, Segments, pick_from, scrolled, text_box
 
 
 class SourcePanel(ttk.Frame):
@@ -29,7 +29,8 @@ class SourcePanel(ttk.Frame):
                   % source.REPO).pack(anchor='w', pady=(px(6), px(14)))
         self.state_label = ttk.Label(self, text=_('Version of %s') % reports.nice(reports.when(self.what[1]), False), wraplength=px(520), justify='left')
         self.state_label.pack(anchor='w')
-        self.progress = ttk.Progressbar(self, mode='determinate', maximum=1000, length=px(520))
+        self.progress = Progress(self, theme)
+        self.progress.configure(width=px(520))
         self.progress.pack(fill='x', pady=(px(8), px(18)))
         bar = ttk.Frame(self)
         bar.pack(fill='x')
@@ -89,7 +90,7 @@ class SourcePanel(ttk.Frame):
         if last and last[0] == 'bytes':
             # GitHub makes the zip while it sends it, so the size is often not known
             size = last[2] or 63 * 1000 * 1000
-            self.progress.configure(value=min(950, 950 * last[1] // size))
+            self.progress.show(min(950, 950 * last[1] // size))
             self.state_label.configure(text=_('Downloaded %d MB') % (last[1] // 1000000) if last[1] < size else _('Unpacking'))
         elif last and last[0] == 'done':
             self.busy = False
@@ -97,7 +98,7 @@ class SourcePanel(ttk.Frame):
             return
         elif last:
             self.busy = False
-            self.progress.configure(value=0)
+            self.progress.show(0)
             self.go.state(['!disabled'])
             self.choose_button.state(['!disabled'])
             self.state_label.configure(text=last[1], style='Fail.TLabel')

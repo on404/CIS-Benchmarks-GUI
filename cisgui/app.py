@@ -1,5 +1,6 @@
 """The main window: the list of benchmarks, the settings and their details. actions.py has what the buttons do."""
 import collections
+import datetime
 import os
 import queue
 import re
@@ -11,28 +12,20 @@ from tkinter import filedialog, messagebox, ttk
 
 from . import catalog, i18n, reports, runner, source, store, system, theme
 from .actions import NAME, Actions
+from .overview import Overview
+from .rows import Line, Rows
 from .i18n import N_, _, n_
 from .windows import SettingsWindow, SourceDialog, SourcePanel, can_run_steps
 
 PART = 'part '   # the lines of the list that hold a part, such as 5.1
+ICON = {'audit': 'audit', 'fix': 'fix', 'tests': 'tests', 'preview': 'look', 'apply': 'apply', 'undo': 'undo', 'commands': 'commands',
+        'fill': 'apply', 'hand': 'hand', 'accept': 'good', 'unaccept': 'undo', 'copy': 'copy'}
 ALL = '*'       # the choice "every recommendation" next to the levels
 STATE = {'ready': N_('Ready'), 'review': N_('Review'), 'hand': N_('By hand')}
 RESULT = {'pass': N_('Pass'), 'fail': N_('Fail'), 'manual': N_('To check'), 'accepted': N_('Accepted'), 'done': N_('Applied'), 'failed': N_('Not applied'), '': ''}
 FILTERS = [('all', N_('All')), ('ready', N_('Ready')), ('review', N_('Review')), ('hand', N_('By hand')), ('fail', N_('Fail')), ('pass', N_('Pass')),
            ('manual', N_('To check')), ('accepted', N_('Accepted')), ('worse', N_('Got worse'))]
 DETAILS = [('about', N_('About')), ('commands', N_('Commands')), ('audit', N_('Audit')), ('fix', N_('Fix')), ('more', N_('References'))]
-
-
-PLAIN = set('a access all an at audit auditing authentication auto automatic events filesystem idle inactive local login logging minimum maximum no only '
-            'package password permissions remote rate root running session source strong successful system the time unsuccessful update updates users weak'.split())
-
-
-def short(title):
-    """Nearly every title starts with "Ensure" and ends with "(Automated)". Without them the list is easier to scan"""
-    text = re.sub(r' \((Automated|Manual)\)$', '', title)
-    text = re.sub(r'^Ensure (?:that )?', '', text)
-    first = text.split(' ')[0]
-    return text[:1].upper() + text[1:] if first in PLAIN else text
 
 
 def reflow(text):
@@ -97,13 +90,15 @@ class App(Actions):
         self.archived = tk.BooleanVar(value=bool(self.config.get('archived')))
         self.log_open, self.looking, self.asked = False, False, False
         self.closed = set()                                 # parts of the list that are folded
-        self.details_width = 0
+        self.details_width, self.narrow = 0, None
+        self.page = self.wanted = 'overview'
+        self.scores, self.past, self.by_number, self.failing, self.can_audit = {}, {}, {}, [], False
         self.build()
         self.theme.listeners.append(self.recolor)
         self.recolor()
         root.protocol('WM_DELETE_WINDOW', self.close)
         root.bind('<F5>', lambda e: self.audit())
-        root.bind('<Command-f>' if self.theme.mac else '<Control-f>', lambda e: self.find.focus_set())
+        root.bind('<Command-f>' if self.theme.mac else '<Control-f>', lambda e: (self.show_page('list'), self.find.focus_set()))
         root.after(50, self.open_repo)
 
     # --- the window ------------------------------------------------------------------
@@ -121,7 +116,7 @@ class App(Actions):
         self.frame.pack(fill='both', expand=True)
 
         self.language = tk.StringVar(value=i18n.current)
-        side = ttk.Frame(self.frame, style='Side.TFrame', padding=(px(14), px(16), px(10), px(12)), width=px(300))
+        side = ttk.Frame(self.frame, style='Side.TFrame', padding=(px(14), px(16), px(10), px(12)), width=px(312))
         main = ttk.Frame(self.frame, padding=(px(22), px(16), px(18), px(8)))
         self.welcome = ttk.Frame(self.frame, padding=px(30))
         side.pack(side='left', fill='y')
@@ -139,45 +134,38 @@ class App(Actions):
         low.pack(side='bottom', fill='x', pady=(px(10), 0))
         self.computers_button = ttk.Button(low, style='Side.TButton', text=_('Other computers'), command=self.computers)
         self.computers_button.pack(fill='x')
+        t.icon(self.computers_button, 'computers', 'side_muted')
         self.schedule_button = ttk.Button(low, style='Side.TButton', command=self.schedule)
         self.schedule_button.pack(fill='x')
-        ttk.Button(low, style='Side.TButton', text=_('Settings'), command=self.settings_window).pack(fill='x')
-        frame, self.side = theme.scrolled(side, t, ttk.Treeview, 'Side.TFrame', show='tree', selectmode='browse', style='Side.Treeview')
-        self.side.column('#0', width=px(262), stretch=True)
+        t.icon(self.schedule_button, 'clock', 'side_muted')
+        b = ttk.Button(low, style='Side.TButton', text=_('Settings'), command=self.settings_window)
+        b.pack(fill='x')
+        t.icon(b, 'settings', 'side_muted')
+        frame, self.side = theme.scrolled(side, t, ttk.Treeview, 'Side.TFrame', show='tree', columns=('score',), selectmode='browse', style='Side.Treeview')
+        self.side.column('#0', width=px(200), stretch=True)
+        self.side.column('score', width=1, minwidth=1, stretch=False, anchor='e')
         frame.pack(fill='both', expand=True, pady=(px(10), 0))
         self.side.bind('<<TreeviewSelect>>', lambda e: self.pick_side())
         self.show_footer()
 
         head = ttk.Frame(main)
         head.pack(fill='x')
-        self.title = ttk.Label(head, style='Title.TLabel', text=_('Reading the benchmarks'), justify='left')
-        self.title.pack(anchor='w')
+        line = ttk.Frame(head)
+        line.pack(fill='x')
+        self.pages = theme.Segments(line, self.show_page)
+        self.pages.fill([('overview', _('Overview')), ('list', _('All settings'))], self.page)
+        for name in ('overview', 'list'):
+            t.icon(self.pages.buttons[name], name)
+        self.pages.configure(width=sum(b.winfo_reqwidth() + px(3) for b in self.pages.buttons.values()))
+        self.title = ttk.Label(line, style='Title.TLabel', text=_('Reading the benchmarks'), justify='left')
+        self.title.pack(side='left', anchor='w')
         self.about = ttk.Label(head, style='Muted.TLabel', text=' ')
         self.about.pack(anchor='w', pady=(px(1), px(8)))
         self.levels = theme.Segments(head, self.pick_level)
         self.levels.pack(fill='x', pady=(0, px(8)))
 
-        # The overview: the score, and the map of every setting
-        self.card = ttk.Frame(head, style='Card.TFrame', padding=(px(18), px(14), px(18), px(10)))
-        self.score = ttk.Frame(self.card, style='Surface.TFrame')
-        self.score_number = ttk.Label(self.score, style='Surface.Score.TLabel')
-        self.score_number.pack(anchor='w')
-        self.score_text = ttk.Label(self.score, style='Surface.Muted.TLabel')
-        self.score_text.pack(anchor='w')
-        self.score_change = ttk.Label(self.score, style='Surface.Muted.TLabel')
-        right = ttk.Frame(self.card, style='Surface.TFrame')
-        right.pack(side='right', fill='both', expand=True)
-        self.map_side = right
-        self.strip = theme.Strip(right, t, self.hover, self.select, self.show_chapter)
-        self.strip.pack(fill='x')
-        line = ttk.Frame(right, style='Surface.TFrame')
-        line.pack(fill='x', pady=(px(4), 0))
-        self.summary = ttk.Label(line, style='Surface.TLabel', text=' ')
-        self.summary.pack(side='left')
-        self.worse_button = ttk.Button(line, style='Fail.Link.TButton', command=self.show_worse)
-
         self.notice = ttk.Frame(head)
-        self.notice.pack(fill='x', pady=(px(10), 0))
+        self.notice.pack(fill='x', pady=(px(2), 0))
         self.notice_text = ttk.Label(self.notice, style='Review.TLabel', justify='left')
         self.notice_force = ttk.Checkbutton(self.notice, text=_('Run it on this computer anyway'), variable=self.force, command=self.refresh)
         self.notice_admin = ttk.Button(self.notice, text=_('Restart as administrator'), command=self.restart_as_admin)
@@ -188,20 +176,35 @@ class App(Actions):
         self.buttons = {name: ttk.Button(self.actions, text=text, command=command) for name, text, command in (
             ('audit', '', self.audit), ('fix', '', self.fix), ('tests', '', self.run_tests), ('preview', _('Preview'), self.preview), ('apply', '', self.apply),
             ('undo', _('Undo a run'), self.undo), ('commands', _('Commands'), self.commands))}
+        for name, b in self.buttons.items():
+            t.icon(b, ICON[name])
         self.more_button = ttk.Menubutton(self.actions)
         self.more_menu = tk.Menu(self.more_button, tearoff=False, postcommand=self.fill_more)
         self.more_button['menu'] = self.more_menu
         self.busy = ttk.Frame(head)
         self.stop_button = ttk.Button(self.busy, text=_('Stop'), command=self.stop)
         self.stop_button.pack(side='left', padx=(0, px(12)))
+        t.icon(self.stop_button, 'stop', 'fail')
         inner = ttk.Frame(self.busy)
         inner.pack(side='left', fill='x', expand=True)
         self.doing = ttk.Label(inner, text=' ')
         self.doing.pack(anchor='w')
-        self.bar = ttk.Progressbar(inner, mode='determinate', maximum=1000)
-        self.bar.pack(fill='x', pady=(px(3), 0))
+        self.bar = theme.Progress(inner, t)
+        self.bar.pack(fill='x', pady=(px(5), 0))
 
-        self.body = ttk.Panedwindow(main, orient='vertical')
+        # Two pages: the overview, and the list with its map
+        self.overview = Overview(main, self)
+        self.list_page = ttk.Frame(main)
+        self.card = ttk.Frame(self.list_page, style='Card.TFrame', padding=(px(18), px(14), px(18), px(8)))
+        self.card.pack(fill='x', pady=(0, px(12)))
+        self.strip = theme.Strip(self.card, t, self.hover, self.select, self.show_chapter)
+        self.strip.pack(fill='x')
+        line = ttk.Frame(self.card, style='Surface.TFrame')
+        line.pack(fill='x', pady=(px(4), 0))
+        self.summary = ttk.Label(line, style='Surface.TLabel', text=' ')
+        self.summary.pack(side='left')
+        self.worse_button = ttk.Button(line, style='Fail.Link.TButton', command=self.show_worse)
+        self.body = ttk.Panedwindow(self.list_page, orient='vertical')
         self.body.pack(fill='both', expand=True)
         middle = ttk.Panedwindow(self.body, orient='horizontal')
         self.body.add(middle, weight=4)
@@ -211,9 +214,9 @@ class App(Actions):
 
         line = ttk.Frame(left)
         line.pack(fill='x', pady=(0, px(6)))
-        self.find = theme.Hint(line, t, _('Find a setting'), self.fill_table, width=15)
+        self.find = theme.Hint(line, t, _('Find a setting'), lambda: self.pick_filter(''), width=15)
         self.find.pack(side='left', anchor='n', padx=(0, px(8)))
-        self.filters = theme.Segments(line, lambda v: self.fill_table())
+        self.filters = theme.Segments(line, self.pick_filter)
         self.filters.pack(side='left', fill='x', expand=True)
         self.filters.fill([('all', _('All'))], 'all')
         line = ttk.Frame(left)
@@ -228,23 +231,14 @@ class App(Actions):
         self.log_button.pack(side='right')
         box = ttk.Frame(left, style='Card.TFrame', padding=(px(8), px(5), px(5), px(6)))
         box.pack(fill='both', expand=True)
-        frame, self.table = theme.scrolled(box, t, ttk.Treeview, columns=('title', 'level', 'state', 'result'), selectmode='browse',
-                                           displaycolumns=('title', 'state', 'result'), style='Settings.Treeview')
-        frame.pack(fill='both', expand=True)
-        for name, text, size, stretch in (('#0', _('Number'), 140, False), ('title', _('Setting'), 240, True), ('level', _('Level'), 90, False),
-                                          ('state', _('Fix'), 120, False), ('result', _('Result'), 100, False)):
-            self.table.heading(name, text=text, anchor='w')
-            self.table.column(name, width=px(size), minwidth=px(60), stretch=stretch, anchor='w')
-        self.table.bind('<<TreeviewSelect>>', lambda e: self.pick_setting())
-        self.table.bind('<Configure>', lambda e: self.fit_table())
-        self.table.bind('<Button-1>', self.click_table)
-        self.table.bind('<space>', self.space_table)
-        self.table.bind('<Left>', lambda e: self.fold(True))
-        self.table.bind('<Right>', lambda e: self.fold(False))
+        self.table = Rows(box, t, self.pick_setting, self.tick_line, self.fold)
+        self.table.pack(fill='both', expand=True)
 
         self.setting_title = ttk.Label(right, style='Surface.Heading.TLabel', justify='left', padding=(px(14), 0))
         self.setting_title.pack(fill='x')
-        self.setting_state = ttk.Label(right, style='Surface.Muted.TLabel', justify='left', padding=(px(14), px(3), px(14), px(8)))
+        self.chips = theme.Flow(right, px(6), style='Surface.TFrame')
+        self.chips.pack(fill='x', padx=px(14), pady=(px(8), 0))
+        self.setting_state = ttk.Label(right, style='Surface.Muted.TLabel', justify='left', padding=(px(14), px(8), px(14), px(8)))
         self.setting_state.pack(fill='x')
         self.tabs = theme.Segments(right, lambda v: self.show_setting(), style='Surface.TFrame')
         self.tabs.pack(fill='x', padx=px(10))
@@ -254,38 +248,48 @@ class App(Actions):
         self.setting_buttons = {name: ttk.Button(self.setting_actions, text=text, command=command, style='Surface.TButton') for name, text, command in (
             ('fill', _('Fill in and run'), lambda: self.apply([self.setting.number])), ('hand', _('Check by hand'), self.by_hand),
             ('accept', _('Accept'), self.accept), ('unaccept', _('Accept no more'), self.accept_no_more), ('copy', _('Copy'), self.copy_text))}
+        for name, b in self.setting_buttons.items():
+            t.icon(b, ICON[name], size=15)
         frame, self.text = theme.text_box(right, t)
         frame.pack(fill='both', expand=True)
-        for box, labels, less in ((right, (self.setting_title, self.setting_state), 46), (head, (self.title, self.notice_text), 30), (self.map_side, (self.summary,), 90)):
-            box.bind('<Configure>', lambda e, labels=labels, less=less: [w.configure(wraplength=max(200, e.width - px(less))) for w in labels])
+        head.bind('<Configure>', lambda e: (self.title.configure(wraplength=max(200, e.width - px(330))), self.notice_text.configure(wraplength=max(200, e.width - px(30)))))
+        self.middle, self.details = middle, right
+        for w in (middle, right, self.card):
+            w.bind('<Configure>', lambda e: self.fit_list())
+        self.list_page.bind('<Map>', lambda e: self.root.after_idle(self.fit_list))
         self.frame.bind('<Configure>', lambda e: self.fit_side())
         # The window can have its size before these are bound, and then no event comes
-        self.root.after(200, lambda: middle.winfo_exists() and (self.fit_side(), self.share(middle)))
+        self.root.after(200, lambda: middle.winfo_exists() and (self.fit_side(), self.fit_list()))
 
         self.log_frame, self.log = theme.text_box(self.body, t, font=t.mono, height=9, wrap='char')
         if self.log_open:
             self.log_open = False
             self.toggle_log()
-        middle.bind('<Configure>', lambda e: self.share(middle))
         middle.bind('<ButtonRelease-1>', lambda e: setattr(self, 'details_width', middle.winfo_width() - middle.sashpos(0)))
         if self.repo is None and self.asked:
             self.show_welcome()
         self.refresh()
 
-    def share(self, panes):
-        """How wide the details are: two fifths, or what you made it by dragging the line between them"""
-        width = panes.winfo_width()
-        wanted = self.details_width or min(self.theme.px(440), max(self.theme.px(290), int(width * 0.4)))
-        panes.sashpos(0, max(width - wanted, self.theme.px(290)))
+    def fit_list(self):
+        """How wide the details are: two fifths, or what you made it by dragging the line between them. And where texts wrap.
+        Only while the list is on the screen: a hidden page changes its size with its texts, so this would go in circles."""
+        if not self.middle.winfo_exists() or not self.list_page.winfo_viewable():
+            return
+        px, width = self.theme.px, self.middle.winfo_width()
+        wanted = self.details_width or min(px(440), max(px(290), int(width * 0.4)))
+        self.middle.sashpos(0, max(width - wanted, px(290)))
+        for label in (self.setting_title, self.setting_state):
+            label.configure(wraplength=max(200, self.details.winfo_width() - px(46)))
+        self.summary.configure(wraplength=max(200, self.card.winfo_width() - px(120)))
 
     def fit_side(self):
         """A small window leaves less room to the list of benchmarks"""
-        self.side_frame.configure(width=self.theme.px(300 if self.frame.winfo_width() >= self.theme.px(1180) else 226))
+        wide = self.frame.winfo_width() >= self.theme.px(1180)
+        self.side_frame.configure(width=self.theme.px(312 if wide else 226))
+        self.side.column('score', width=self.theme.px(42) if wide and any(self.scores.values()) else 1)
 
     def recolor(self):
         theme.menu_colors(self.more_menu, self.theme)
-        if self.benchmark:
-            self.fill_table()
 
     def save_config(self, **changes):
         self.config.update(changes)
@@ -373,6 +377,7 @@ class App(Actions):
             self.benchmarks, self.benchmark = found, None
             self.states, self.changes = {}, {}
             self.mine = system.for_computer(found, self.computer, alone=not os.environ.get('USERDNSDOMAIN'))
+            self.scores = {b.folder: self.score_of(b) for b in self.mine}
             self.fill_side()
             self.show_benchmark(next((b for b in found if b.folder == before), None) or
                                 (self.mine[0] if self.mine and not self.mine[0].archived else found[0]))
@@ -442,8 +447,37 @@ class App(Actions):
             is_open = bool(words) or opened.get(key, key == 'mine')
             node = self.side.insert('', 'end', text='%s (%d)' % (_('This computer') if key == 'mine' else key, len(items)), open=is_open, tags=('group', key))
             for i, b in items:
-                self.side.insert(node, 'end', iid='%s:%d' % ('m' if key == 'mine' else 'b', i), text=b.label.replace('Microsoft Windows', 'Windows'))
+                self.side.insert(node, 'end', iid='%s:%d' % ('m' if key == 'mine' else 'b', i), text=re.sub(r'^(?:Microsoft (?=Windows))|(?<=^Ubuntu)( Linux)|(?<=^Debian)( Linux)', '', b.label), values=(self.scores.get(b.folder, ''),))
         self.side.tag_configure('group', font=self.theme.strong)
+        self.fit_side()
+
+    def score_of(self, benchmark):
+        """The score of a benchmark on this computer, for the side bar. Empty when it was never audited"""
+        folder, passed, failed = store.folder_for(self.results_folder, benchmark), 0, 0
+        if not os.path.isdir(folder):
+            return ''
+        decisions = store.Decisions(folder)
+        for s in benchmark.scripts:
+            state = reports.State(folder, s.name, 40)
+            found = collections.Counter(state.result(n, decisions).result for n in set(state.check) | set(state.extra))
+            passed, failed = passed + found['pass'], failed + found['fail']
+        return '%d%%' % (100 * passed // (passed + failed)) if passed + failed else ''
+
+    def show_scores(self):
+        """The score behind this benchmark in the side bar, and behind each of its levels"""
+        if not self.source:
+            score = self.scores[self.benchmark.folder] = self.score_of(self.benchmark)
+            for item in ('m:%d', 'b:%d'):
+                item = item % self.benchmarks.index(self.benchmark)
+                if self.side.exists(item):
+                    self.side.item(item, values=(score,))
+            self.fit_side()
+        for s in self.benchmark.scripts:
+            found = collections.Counter(r.result for r in self.states[s.path].results([x.number for x in s.settings], self.decisions).values())
+            tested = found['pass'] + found['fail']
+            if s.path in self.levels.buttons:
+                self.levels.buttons[s.path].configure(text=_(s.level) + ('  %d%%' % (100 * found['pass'] // tested) if tested else ''))
+        self.levels.arrange()
 
     def pick_side(self):
         chosen = self.side.selection()
@@ -485,6 +519,7 @@ class App(Actions):
         self.decisions = store.Decisions(self.folder())
         for s in benchmark.scripts:
             self.load_state(s)
+        self.show_scores()
         self.mark_side()
         self.pick_level(self.levels.value.get())
 
@@ -522,21 +557,147 @@ class App(Actions):
         self.force.set(False)
         if self.script and self.script.kind == catalog.SHELL and self.profile.get() not in self.script.profiles:
             self.profile.set('')
+        self.by_number = {s.number: s for s in self.settings}
         self.strip.chosen = None
         self.recompute()
         self.fill_filters('all')
-        self.fit_table()
+        self.find.clear()
         self.strip.show(self.settings, self.view)
-        self.fill_table()
-        self.refresh()
         self.closed = set()
-        first = self.rows()
-        if first:
-            self.table.selection_set(first[0])
-            self.table.focus(first[0])
+        self.table.chosen = ''
+        self.fill_table()
+        if self.settings:
+            self.table.choose(self.settings[0].number)
+            self.table.box.yview_moveto(0)
         else:
             self.show_setting()
-        self.table.yview_moveto(0)
+        self.page = self.wanted if self.has_overview() else 'list'
+        self.refresh()
+        self.show_page(self.page, False)
+
+    # --- the two pages --------------------------------------------------------------------
+    def has_overview(self):
+        """There is something to say about this computer: it was audited, or it can be"""
+        scripts = [self.script] if self.script else self.benchmark.scripts
+        return any(s.kind in (catalog.SHELL, catalog.REGISTRY) and (self.states[s.path].moment or not self.source and self.runs_here(s)[0]) for s in scripts)
+
+    def show_page(self, name, wanted=True):
+        """overview or list. wanted: the person chose it, so the next benchmark opens there too"""
+        if name == 'overview' and not self.has_overview():
+            name = 'list'
+        if wanted:
+            self.wanted = name
+        changed, self.page = self.page != name, name
+        self.pages.value.set(name)
+        if self.has_overview():
+            self.pages.pack(side='right', anchor='n')
+        else:
+            self.pages.pack_forget()
+        show, hide = (self.overview, self.list_page) if name == 'overview' else (self.list_page, self.overview)
+        hide.pack_forget()
+        show.pack(fill='both', expand=True)
+        if changed:
+            self.refresh()
+        elif name == 'overview':
+            self.overview.show()
+
+    def show_filter(self, name, only=None):
+        """The list with only these settings. only: some of them"""
+        self.show_page('list')
+        self.find.clear()
+        self.fill_filters(name)
+        self.narrow = only
+        self.fill_table()
+        if self.visible:
+            self.table.choose(self.visible[0].number)
+            self.table.see(self.visible[0].number)
+
+    def open_chapter(self, name):
+        self.show_page('list')
+        self.find.clear()
+        self.fill_filters('all')
+        self.fill_table()
+        self.show_chapter(name)
+
+    def moment(self):
+        """When the newest audit on the screen ran"""
+        return max([self.states[s.path].moment for s in ([self.script] if self.script else self.benchmark.scripts) if self.states[s.path].moment], default=None)
+
+    def changed(self):
+        """(how many got better, how many worse) since the audit before"""
+        changes = [self.changes.get(s.path) for s in ([self.script] if self.script else self.benchmark.scripts)]
+        return sum(len(c[1]) for c in changes if c), len(self.worse())
+
+    def history(self):
+        """[(moment, passed, failed)] of the last full audits, oldest first"""
+        script = self.script
+        if not script:
+            return []
+        folder, count = self.folder(), len(script.settings)
+        out = []
+        moments = reports.full_audits(folder, script.name, count)[:12]
+        if not moments:
+            return []
+        for moment in reversed(moments[1:]):
+            key = (folder, script.path, moment, len(self.decisions.accepted), len(self.decisions.marked))
+            if key not in self.past:
+                found = collections.Counter(r.result for r in reports.State(folder, script.name, count, until=self.until(folder, script, moment)).results(
+                    [s.number for s in script.settings], self.decisions).values())
+                self.past[key] = (moment, found['pass'], found['fail'])
+            out.append(self.past[key])
+        tally = self.tally()[0]         # the newest is what the screen shows. It is not kept: its tests can still run
+        return out + [(moments[0], tally['pass'], tally['fail'])]
+
+    def until(self, folder, script, moment):
+        """The tests of the benchmark run right after an audit, so they count with it: up to the next audit"""
+        later = [m for m in reports.full_audits(folder, script.name, len(script.settings)) if m > moment]
+        return min(later) - datetime.timedelta(seconds=1) if later else None
+
+    def unready(self):
+        """The settings that fail and that the script does not repair by itself"""
+        ready = {n for s in ([self.script] if self.script else self.auditable()) for n in self.fixable(s)}
+        return {n for n, r in self.view.items() if r.result == 'fail' and n not in ready}
+
+    def fix_level(self, script):
+        """Go to this level, then fix what fails there"""
+        self.levels.value.set(script.path)
+        self.pick_level(script.path)
+        self.fix()
+
+    def next_steps(self):
+        """What to do now, the most important first: [{icon, title, text, button, command}]"""
+        out, count = [], self.tally()[0]
+        worse, failing = len(self.worse()), self.failing
+        for s in [] if self.script or self.source else self.auditable():      # every level: one card for each that has something to fix
+            many = len(self.fixable(s))
+            if many:
+                out.append(dict(icon='fix', title=n_('Fix %d setting', 'Fix %d settings', many) + ', ' + _(s.level), button=_('Fix them'), command=lambda s=s: self.fix_level(s),
+                                main=True, text=_('The script can repair what fails here. You see every setting first, and a backup is saved.')))
+        if worse:
+            out.append(dict(icon='worse', color='fail', title=n_('%d setting got worse', '%d settings got worse', worse), button=_('Show'), command=self.show_worse,
+                            text=_('It passed in the audit before and fails now.') if worse == 1 else _('They passed in the audit before and fail now.')))
+        if failing:
+            out.insert(0, dict(icon='fix', title=n_('Fix %d setting', 'Fix %d settings', len(failing)), button=_('Fix them'), command=self.fix, main=True,
+                               text=_('The script can repair what fails here. You see every setting first, and a backup is saved.')))
+        rest = len(self.unready())
+        if rest > 0:
+            out.append(dict(icon='look', title=n_('Look at %d that fails', 'Look at %d that fail', rest), button=_('Show'), command=lambda: self.show_filter('fail', self.unready()),
+                            text=_('These need a decision or a value from you, so read their commands before you apply them.')))
+        tests = sum(len(self.tests(s)) for s in ([self.script] if self.script else self.auditable()) if s.kind == catalog.SHELL) if not self.source else 0
+        if tests:
+            out.append(dict(icon='tests', title=n_('Run %d more test', 'Run %d more tests', tests), button=_('Run'), command=self.run_tests,
+                            text=_('They come from the audit steps in the benchmark. They change nothing, but need administrator rights.')))
+        if count['manual']:
+            out.append(dict(icon='hand', title=n_('Check %d by hand', 'Check %d by hand', count['manual']), button=_('Show'), command=lambda: self.show_filter('manual'),
+                            text=_('The script has no test for these. The steps are with each setting.')))
+        if not count['fail'] and count['pass']:
+            out.insert(0, dict(icon='good', color='pass', title=_('Nothing fails'), button=_('Save report'), command=self.save_report,
+                               text=_('Everything that was tested passes.')) if self.script else out.pop(0) if out else {})
+        return [x for x in out if x][:4]
+
+    def pick_filter(self, _name):
+        self.narrow = None
+        self.fill_table()
 
     def fill_filters(self, chosen):
         """Only the filters that can match something"""
@@ -545,6 +706,8 @@ class App(Actions):
         tested = bool(kinds & {catalog.SHELL, catalog.REGISTRY})
         shown = [(k, _(v)) for k, v in FILTERS if k == 'all' or k in states or k in found or k in ('fail', 'pass') and tested or k == 'worse' and self.worse()]
         self.filters.fill(shown, chosen if chosen in dict(shown) else 'all')
+        if chosen != 'fail':
+            self.narrow = None
 
     def recompute(self, number=None):
         """Put together what is known: reports, the run that is going on, and decisions"""
@@ -574,13 +737,12 @@ class App(Actions):
         return {n for n in out if self.view.get(n, reports.NONE).result == 'fail'}
 
     def show_worse(self):
-        self.find.clear()
-        self.fill_filters('worse')
-        self.fill_table()
+        self.show_filter('worse')
 
     def show_all(self):
         """Draw everything again after results or decisions changed"""
         self.strip.draw()
+        self.show_scores()
         self.fill_filters(self.filters.value.get())
         self.fill_table()
         self.show_setting()
@@ -592,7 +754,7 @@ class App(Actions):
         has = bool(script and self.states[script.path].moment)
         menu.add_command(label=_('Save report'), command=self.save_report, state='normal' if has else 'disabled')
         menu.add_command(label=_('Compare audits'), command=self.compare, state='normal' if has else 'disabled')
-        if self.buttons['fix'] in self.actions.shown:
+        if self.failing:
             many = len([s for s in runner.Plan(script, runner.APPLY, (), self.profile.get(), skip=self.accepted(script)).scope() if not s.holes])
             menu.add_separator()
             menu.add_command(label=n_('Apply every ready setting (%d)', 'Apply every ready setting (%d)', many), command=self.apply)
@@ -613,12 +775,12 @@ class App(Actions):
             return
         words, only = self.find.get().lower().split(), self.filters.value.get()
         worse = self.worse() if only == 'worse' else ()
-        chosen = self.table.selection()
-        self.table.delete(*self.table.get_children())
         self.visible = []
         for s in self.settings:
             result = self.view.get(s.number, reports.NONE).result
             if only != 'all' and only != s.state and only != result and s.number not in worse:
+                continue
+            if self.narrow is not None and s.number not in self.narrow:
                 continue
             if words:
                 text = (s.number + ' ' + s.title + ' ' + s.code + ' ' + (self.benchmark.records.get(s.number, {}).get('Description') or '')).lower()
@@ -626,23 +788,15 @@ class App(Actions):
                     continue
             self.visible.append(s)
         self.parts = self.find_parts()
-        shown = collections.OrderedDict()
+        lines, last = [], None
         for s in self.visible:
-            shown.setdefault(theme.chapter(s.number)[1] if self.parts else '', []).append(s)
-        for part, settings in shown.items():
-            node = ''
-            if part:
-                node = self.table.insert('', 'end', iid=PART + part, open=bool(words) or part not in self.closed, tags=('part',))
-                self.update_part(part)
-            for s in settings:
-                result = self.view.get(s.number, reports.NONE).result
-                self.table.insert(node, 'end', iid=s.number, text=' ' + s.number, image=self.mark(s, result), values=self.row(s, result),
-                                  tags=self.look(s, result))
-        self.table.tag_configure('part', font=self.theme.strong)
-        self.table.tag_configure('quiet', foreground=self.theme['muted'])
-        if chosen and self.table.exists(chosen[0]):
-            self.table.selection_set(chosen[0])
-            self.show_row(chosen[0])
+            part = theme.chapter(s.number)[1] if self.parts else None
+            if part != last:
+                lines.append(self.part_line(part))
+                last = part
+            if part is None or words or part not in self.closed:
+                lines.append(self.line(s))
+        self.table.show(lines, not self.script)
         self.count()
 
     def find_parts(self):
@@ -652,41 +806,44 @@ class App(Actions):
             parts.setdefault(theme.chapter(s.number)[1], []).append(s)
         return parts if len(parts) > 1 and len(self.settings) >= 2 * len(parts) else {}
 
-    def update_part(self, part):
+    def part_line(self, part):
         """The line above the settings of one part: how many fail and pass, and an arrow"""
-        settings, item = self.parts[part], PART + part
-        if not self.table.exists(item):
-            return
+        settings = self.parts[part]
         count = collections.Counter(self.view.get(s.number, reports.NONE).result for s in settings)
         text = ', '.join([n_('%d fail', '%d fail', count['fail'])] * bool(count['fail']) + [n_('%d pass', '%d pass', count['pass'])] * bool(count['pass'])) or \
             n_('%d setting', '%d settings', len(settings))
         ticked = sum(1 for s in settings if s.number in self.ticked)
         box = None if not self.script else True if ticked == len(settings) else 0.5 if ticked else False
-        self.table.item(item, text=' ' + part, values=(text, '', '', ''), image=self.theme.mark(box, 'open' if self.table.item(item, 'open') else 'closed', ''))
+        opened = part not in self.closed or bool(self.find.get())
+        return Line(PART + part, part, box, 'open' if opened else 'closed', True, text, count=count)
 
-    def fold(self, closed, part=None):
-        """Fold or unfold a part of the list. Without a name: the part of the chosen line"""
-        chosen = self.table.selection()
-        if part is None and chosen:
-            item = chosen[0]
-            if closed and not item.startswith(PART) and self.table.parent(item):
-                item = self.table.parent(item)
-                self.table.selection_set(item)
-                self.table.focus(item)
-                self.table.see(item)
-                return 'break'
-            part = item[len(PART):] if item.startswith(PART) else None
-        if part:
+    def line(self, s):
+        result = self.view.get(s.number, reports.NONE).result
+        # What passes, and what is for another kind of computer, needs no attention
+        quiet = result == 'pass' or not result and s.role not in ('all', self.profile.get())
+        return Line(s.number, s.number, (s.number in self.ticked) if self.script else None, s.state, title=catalog.short(s.title), how=_(STATE[s.state]), result=result,
+                    word=_(RESULT.get(result, result)) if result else '' if s.role == 'all' else _('Only %s') % s.role, quiet=quiet,
+                    level='' if self.script else self.benchmark.records.get(s.number, {}).get('Level', ''))
+
+    def fold(self, key, closed):
+        """Fold or unfold a part of the list. For a setting: the part it is in"""
+        if not self.parts or not key:
+            return
+        part = key[len(PART):] if key.startswith(PART) else theme.chapter(key)[1]
+        if closed and not key.startswith(PART):         # first go to the line of the part
+            self.table.choose(PART + part, False)
+            self.table.see(PART + part)
+        elif closed != (part in self.closed):
             (self.closed.add if closed else self.closed.discard)(part)
-            self.table.item(PART + part, open=not closed)
-            self.update_part(part)
-        return 'break'
+            self.fill_table()
 
-    def show_row(self, item):
-        parent = self.table.parent(item)
-        if parent and not self.table.item(parent, 'open'):
-            self.fold(False, parent[len(PART):])
-        self.table.see(item)
+    def show_row(self, number):
+        """Unfold the part of this setting and scroll to it"""
+        part = theme.chapter(number)[1]
+        if self.parts and part in self.closed:
+            self.closed.discard(part)
+            self.fill_table()
+        self.table.see(number)
 
     def show_chapter(self, name):
         """Go to a chapter of the map in the list"""
@@ -694,62 +851,27 @@ class App(Actions):
             self.find.clear()
             self.filters.value.set('all')
             self.fill_table()
-        item = next((x for x in self.rows() if theme.chapter(x)[0] == name), None)
-        if item:
-            self.table.selection_set(item)
-            self.table.focus(item)
-            self.table.yview_moveto(1)              # so the chapter ends up at the top, not at the bottom
-            self.show_row(self.table.parent(item) or item)
-            self.show_row(item)
+        number = next((x for x in self.rows() if theme.chapter(x)[0] == name), None)
+        if number:
+            self.show_row(number)
+            self.table.choose(number)
+            self.table.see(PART + theme.chapter(number)[1] if self.parts else number, top=True)
         elif self.filters.value.get() != 'all':     # nothing fails there
             self.filters.value.set('all')
             self.fill_table()
             self.show_chapter(name)
 
     def rows(self):
-        """The numbers in the list, in order, without the lines of the parts"""
-        return [x for top in self.table.get_children() for x in ((top,) if not top.startswith(PART) else self.table.get_children(top))]
-
-    def fit_table(self):
-        """The titles get the width the other columns leave"""
-        px = self.theme.px
-        longest = max([self.theme.strong.measure(s.number) for s in self.settings], default=0)
-        self.table.column('#0', width=self.theme.mark(True, 'ready', '').width() + longest + px(26))
-        # The words are short, so these columns need no more than their longest word
-        for name, words in (('state', STATE), ('result', RESULT)):
-            widest = max(self.theme.body.measure(_(w)) for w in list(words.values()) + [self.table.heading(name, 'text')] if w)
-            if name == 'result':
-                widest = max([widest] + [self.theme.body.measure(_('Only %s') % r) for r in {s.role for s in self.settings} - {'all'}])
-            self.table.column(name, width=widest + px(18))
-        # In a narrow window the script column goes first: the height of the mark says the same
-        for names in ([] if self.script else ['level']) + ['state', 'result'], ([] if self.script else ['level']) + ['result'], ['result']:
-            rest = self.table.winfo_width() - sum(self.table.column(n, 'width') for n in names + ['#0'])
-            if rest >= px(190):
-                break
-        if list(self.table['displaycolumns']) != ['title'] + names:
-            self.table.configure(displaycolumns=['title'] + names)
-        self.table.column('title', width=max(px(120), rest))
-
-    def mark(self, s, result):
-        return self.theme.mark((s.number in self.ticked) if self.script else None, s.state, result)
-
-    def row(self, s, result):
-        level = '' if self.script else self.benchmark.records.get(s.number, {}).get('Level', '')
-        only = '' if s.role == 'all' else _('Only %s') % s.role
-        return (short(s.title), level, _(STATE[s.state]), _(RESULT.get(result, result)) if result else only)
-
-    def look(self, s, result):
-        """What passes, and what is for another kind of computer, needs no attention"""
-        return ('quiet',) if result == 'pass' or not result and s.role not in ('all', self.profile.get()) else ()
+        """The numbers in the list, in order, also of the folded parts"""
+        return [s.number for s in self.visible]
 
     def update_row(self, number):
-        s = next((x for x in self.settings if x.number == number), None)
-        if s and self.table.exists(number):
-            result = self.view.get(number, reports.NONE).result
-            self.table.item(number, image=self.mark(s, result), values=self.row(s, result), tags=self.look(s, result))
-            if self.parts and self.table.parent(number):
-                self.update_part(theme.chapter(number)[1])
-        self.strip.refresh(number)
+        s = self.by_number.get(number)
+        if s:
+            self.table.change(self.line(s))
+            if self.parts:
+                self.table.change(self.part_line(theme.chapter(number)[1]))
+            self.strip.refresh(number)
 
     def count(self):
         n = len(self.ticked)
@@ -759,17 +881,14 @@ class App(Actions):
         self.tick_shown.state(['!disabled' if self.script and self.visible else 'disabled'])
         self.tick_none.state(['!disabled' if n else 'disabled'])
 
-    def click_table(self, event):
-        item = self.table.identify_row(event.y)
-        box = self.script and self.table.identify_column(event.x) == '#0' and event.x < self.theme.px(26)
-        if item.startswith(PART):
-            part = item[len(PART):]
-            if box:
-                self.tick_part(part)
-            else:
-                self.fold(self.table.item(item, 'open'), part)
-        elif item and box:
-            self.tick([item], item not in self.ticked)
+    def tick_line(self, key):
+        """A click on a box in the list, or the space bar"""
+        if not self.script or not key:
+            return
+        if key.startswith(PART):
+            self.tick_part(key[len(PART):])
+        else:
+            self.tick([key], key not in self.ticked)
 
     def tick_part(self, part):
         """Tick the settings of a part that are in the list, or clear them when they are all ticked"""
@@ -777,19 +896,13 @@ class App(Actions):
         numbers = [s.number for s in self.parts[part] if s.number in shown]
         self.tick(numbers, not all(n in self.ticked for n in numbers))
 
-    def space_table(self, event):
-        if self.script and self.table.selection():
-            item = self.table.selection()[0]
-            if item.startswith(PART):
-                self.tick_part(item[len(PART):])
-            else:
-                self.tick([item], item not in self.ticked)
-        return 'break'
-
     def tick(self, numbers, on):
         for number in numbers:
             (self.ticked.add if on else self.ticked.discard)(number)
-            self.update_row(number)
+            if len(numbers) < 12:
+                self.update_row(number)
+        if len(numbers) >= 12:
+            self.fill_table()
         self.count()
         self.refresh()
 
@@ -800,13 +913,14 @@ class App(Actions):
         self.tick(sorted(self.ticked), False)
 
     def select(self, setting):
-        if not self.table.exists(setting.number):       # hidden by the filter
+        self.show_page('list')
+        if setting.number not in self.rows():       # hidden by the filter
             self.find.clear()
-            self.filters.value.set('all')
+            self.fill_filters('all')
             self.fill_table()
-        self.table.selection_set(setting.number)
-        self.table.focus(setting.number)
         self.show_row(setting.number)
+        self.table.choose(setting.number)
+        self.table.see(setting.number)
 
     def hover(self, setting):
         if setting:
@@ -816,9 +930,8 @@ class App(Actions):
         else:
             self.show_summary()
 
-    def pick_setting(self):
-        chosen = self.table.selection()
-        setting = next((s for s in self.settings if chosen and s.number == chosen[0]), None)
+    def pick_setting(self, key):
+        setting = self.by_number.get(key)
         if setting:
             self.setting = setting
             self.strip.choose(setting.number)
@@ -832,10 +945,12 @@ class App(Actions):
         if not s:
             self.setting_title.configure(text='')
             self.setting_state.configure(text='')
+            self.chips.show([])
             return
         record = self.benchmark.records.get(s.number, {})
         found = self.view.get(s.number, reports.NONE)
-        self.setting_title.configure(text='%s  %s' % (s.number, s.title))
+        self.setting_title.configure(text='%s  %s' % (s.number, re.sub(r' \((Automated|Manual)\)$', '', s.title)))
+        self.show_chips(s, record, found.result)
         where = self.script or s.script
         about = {'ready': _('Ready: runs when you apply %s.') % (_(where.level) if where else ''), 'hand': _('By hand: no script does this. The steps are under Fix.'),
                  'review': _('Review first: %s.') % (s.reason or _('read the commands'))}[s.state]
@@ -890,6 +1005,16 @@ class App(Actions):
             if text.index('end-1c') == '1.0':
                 text.insert('end', _('The benchmark gives no references here.'))
         text.yview_moveto(0)
+
+    def show_chips(self, s, record, result):
+        """The facts about a setting in a few words"""
+        old = self.chips.winfo_children()
+        self.chips.show([])
+        for w in old:
+            w.destroy()
+        words = [({'pass': 'Good', 'done': 'Good', 'fail': 'Bad', 'failed': 'Bad', 'accepted': 'Warm'}.get(result, 'Other'), _(RESULT[result]))] if result else []
+        words += [('Other', _(STATE[s.state])), ('Other', record.get('Level', '')), ('Other', _('Only %s') % s.role if s.role != 'all' else '')]
+        self.chips.show([ttk.Label(self.chips, text=text, style=style + '.Chip.TLabel') for style, text in words if text])
 
     def show_result(self, s, found):
         """The result, where it comes from, and the reason when it is accepted"""
@@ -957,13 +1082,13 @@ class App(Actions):
         for w in (self.notice_text, self.notice_force, self.notice_admin, self.notice_back):
             w.pack_forget()
         self.notice.configure(height=1)
-        if self.benchmark and not self.card.winfo_manager():
-            self.card.pack(fill='x', before=self.notice)
         self.show_setting_actions()
         if self.run:
             self.worse_button.pack_forget()
             self.actions.pack_forget()
             self.busy.pack(fill='x', pady=(self.theme.px(2), self.theme.px(10)))
+            if self.page == 'overview':
+                self.overview.show()
             return
         self.busy.pack_forget()
         self.actions.pack(fill='x', pady=(self.theme.px(2), self.theme.px(10)))
@@ -971,7 +1096,7 @@ class App(Actions):
             self.actions.show([])
             return
         script, px, show, disabled = self.script, self.theme.px, [], set()
-        notice, forceable, admin = '', False, False
+        notice, forceable, admin, self.failing = '', False, False, []
         n = len(self.ticked)
         if self.source:
             moment = max([self.states[s.path].moment for s in self.benchmark.scripts if self.states[s.path].moment], default=None)
@@ -1001,6 +1126,7 @@ class App(Actions):
             accepted = [] if n else self.accepted(script)
             many = len([s for s in runner.Plan(script, runner.APPLY, self.ticked, self.profile.get(), skip=accepted).scope() if n or not s.holes])
             failing = [] if n or not ok else self.fixable(script)
+            self.failing = failing if script.kind in (catalog.SHELL, catalog.REGISTRY) else []
             self.buttons['audit'].configure(text=n_('Audit %d ticked setting', 'Audit %d ticked settings', n) if n else
                                             _('Audit again') if self.states[script.path].moment else _('Audit this computer'))
             self.buttons['fix'].configure(text=n_('Fix %d setting that fails', 'Fix %d settings that fail', len(failing)))
@@ -1027,11 +1153,17 @@ class App(Actions):
                 disabled |= {'apply', 'preview'}
             if not n and script.kind in (catalog.COMMANDS, catalog.APP):
                 disabled.add('commands')
-        main = 'fix' if 'fix' in show else 'audit' if 'audit' in show else 'commands' if not self.source else ''
+        self.can_audit = 'audit' in show
+        if self.page == 'overview':         # the rest is on the cards of the page
+            show = [x for x in show if x in ('audit', 'undo')] if self.moment() else []
+            if admin:
+                notice, admin = '', False
+        main = '' if self.page == 'overview' else 'fix' if 'fix' in show else 'audit' if 'audit' in show else 'commands' if not self.source else ''
         row = []
         for name in show:
             b = self.buttons[name]
             b.configure(style='Primary.TButton' if name == main else 'TButton')
+            self.theme.icon(b, ICON[name], 'on_accent' if name == main else 'muted')
             b.state(['disabled' if name in disabled else '!disabled'])
             row.append(b)
         if script and script.kind in (catalog.SHELL, catalog.REGISTRY) and (self.states[script.path].moment or len(show) > 1):
@@ -1045,6 +1177,8 @@ class App(Actions):
             if shown:
                 w.pack(side='left', pady=(0, px(8)))
         self.show_summary()
+        if self.page == 'overview':
+            self.overview.show()
 
     def why(self, reason, script):
         """The reason a script does not run here, in the language of the window"""
@@ -1058,18 +1192,19 @@ class App(Actions):
             return _('This script needs bash, which is not installed.')
         return _('This script is for a different system. This computer runs %s.') % self.computer.name
 
+    def tally(self):
+        """(results, the settings that count here, how many are for another kind of computer and so are left out of a run)"""
+        mine = [s for s in self.settings if not self.script or self.script.kind != catalog.SHELL or
+                s.role in ('all', self.profile.get()) or s.number in self.view]
+        return collections.Counter(self.view.get(s.number, reports.NONE).result for s in mine), mine, len(self.settings) - len(mine)
+
     def show_summary(self):
         self.worse_button.pack_forget()
         if not self.benchmark or self.run or self.looking:
             return
-        # Settings for another kind of computer are left out of a run, so count them apart
-        mine = [s for s in self.settings if not self.script or self.script.kind != catalog.SHELL or
-                s.role in ('all', self.profile.get()) or s.number in self.view]
-        other = len(self.settings) - len(mine)
-        count = collections.Counter(self.view.get(s.number, reports.NONE).result for s in mine)
+        count, mine, other = self.tally()
         states = collections.Counter(s.state for s in mine)
         moments = [self.states[s.path].moment for s in ([self.script] if self.script else self.benchmark.scripts) if self.states[s.path].moment]
-        self.show_score(count['pass'], count['fail'])
         if count['pass'] or count['fail'] or count['manual'] or count['accepted']:
             parts = [n_('%d pass', '%d pass', count['pass']), n_('%d fail', '%d fail', count['fail'])]
             parts += [n_('%d accepted', '%d accepted', count['accepted'])] if count['accepted'] else []
@@ -1090,26 +1225,11 @@ class App(Actions):
             self.worse_button.configure(text=n_('%d got worse', '%d got worse', worse))
             self.worse_button.pack(side='left', padx=self.theme.px(6))
 
-    def show_score(self, passed, failed):
-        """How much of what was tested passes. 100 only when nothing fails"""
-        px, tested = self.theme.px, passed + failed
-        self.score.pack_forget()
-        if not tested:
-            return
-        self.score_number.configure(text='%d%%' % (100 * passed // tested))
-        self.score_text.configure(text=_('%d of %d tests pass') % (passed, tested))
-        self.score_change.pack_forget()
-        changes = [self.changes.get(s.path) for s in ([self.script] if self.script else self.benchmark.scripts)]
-        better, worse = sum(len(c[1]) for c in changes if c), len(self.worse())
-        if better or worse:
-            self.score_change.configure(text=n_('%d better', '%d better', better) if better else n_('%d got worse', '%d got worse', worse),
-                                        style='Surface.%s.TLabel' % ('Pass' if better else 'Fail'))
-            self.score_change.pack(anchor='w')
-        self.score.pack(side='left', anchor='n', padx=(0, px(26)), before=self.map_side)
-
     def say(self, text):
         """One line about what happened, where the summary is"""
         (self.doing if self.run else self.summary).configure(text=text)
+        if self.page == 'overview' and not self.run and getattr(self.overview, 'note', None) and self.overview.note.winfo_exists():
+            self.overview.note.configure(text=text)
 
     # --- the rest --------------------------------------------------------------------------------
     def toggle_log(self):

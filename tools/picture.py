@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Take a picture of the window after an audit: docs/screenshot.png, and in the test workflow one of each system.
+"""Take a picture of the window after an audit: docs/overview.png and docs/list.png, and in the test workflow of each system.
 
-    python3 tools/picture.py FILE.png [--dark] [--language de] [--repo DIR] [--size 1440x880]
+    python3 tools/picture.py FILE.png [--page list] [--dark] [--language de] [--repo DIR] [--size 1440x880]
 
 On Linux it needs the import command of ImageMagick. It audits this computer and changes nothing.
 """
@@ -26,6 +26,7 @@ $picture.Save($env:CIS_PICTURE)"""
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('file')
+    ap.add_argument('--page', default='overview', choices=['overview', 'list'])
     ap.add_argument('--dark', action='store_true')
     ap.add_argument('--language', default='en')
     ap.add_argument('--repo', default='')
@@ -52,9 +53,11 @@ def main():
         root.geometry(a.size + '+0+0')
         root.lift()
         pause(1)
-        if window.buttons['audit'] in window.actions.shown:
+        for _i in range(2 if window.can_audit else 0):      # two, so there is something to compare
             window.audit()
             wait(lambda: not window.run and not window.waiting)
+            pause(1.2)
+        window.show_page(a.page)
         pause(1)
         if os.name == 'nt':
             command = [system.find_powershell(), '-NoProfile', '-Command', WINDOWS]

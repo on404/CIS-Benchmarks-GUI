@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.2.0
+
+- **An overview to start on**: the score as a ring that fills while the audit runs, how the score changed over time, what to do next with one button each, and the results by chapter with the first settings that fail.
+- **A new list**: the results have colors, each part has a bar with the share of its results, and long titles end in dots.
+- "Every recommendation" shows the score of each level, and fixes what fails in each of them.
+- The side bar and the levels show the score. Buttons have icons.
+- The details of a setting start with its result, how it runs and its level.
+- On Windows 11 the title bar has the color of the window.
+- Titles of STIG settings are shorter in the list.
+
 ## 1.1.0
 
 - The window looks new: a side bar with the benchmarks, rounded controls, and calmer colors in light and dark.

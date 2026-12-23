@@ -49,12 +49,14 @@ jobs:
         run: CIS_PYTHON=/usr/bin/python3 xvfb-run -a sh start-gui.sh --self-test --results "$RUNNER_TEMP/results"
       - name: Take a picture of the window
         continue-on-error: true
-        run: xvfb-run -a -s "-screen 0 1440x900x24" /usr/bin/python3 tools/picture.py picture.png
+        run: |
+          xvfb-run -a -s "-screen 0 1440x900x24" /usr/bin/python3 tools/picture.py overview.png
+          xvfb-run -a -s "-screen 0 1440x900x24" /usr/bin/python3 tools/picture.py list.png --page list
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         continue-on-error: true
         with:
           name: Picture-Linux
-          path: picture.png
+          path: '*.png'
       - name: Build the app and go through it
         run: |
           /usr/bin/python3 -m venv --system-site-packages "$RUNNER_TEMP/venv"
@@ -89,12 +91,14 @@ jobs:
         run: python cis_gui.py --self-test --results "$env:RUNNER_TEMP\results"
       - name: Take a picture of the window
         continue-on-error: true
-        run: python tools/picture.py picture.png
+        run: |
+          python tools/picture.py overview.png
+          python tools/picture.py list.png --page list
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         continue-on-error: true
         with:
           name: Picture-Windows
-          path: picture.png
+          path: '*.png'
       - name: Build the app
         run: |
           pip install --quiet -r tools/requirements.txt
@@ -146,12 +150,14 @@ jobs:
         run: sh start-gui.command --self-test --results "$RUNNER_TEMP/results"
       - name: Take a picture of the window
         continue-on-error: true
-        run: python3 tools/picture.py picture.png
+        run: |
+          python3 tools/picture.py overview.png
+          python3 tools/picture.py list.png --page list
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         continue-on-error: true
         with:
           name: Picture-macOS
-          path: picture.png
+          path: '*.png'
       - name: Check what launchd would read
         run: |
           python3 -c "import sys; from cisgui import schedule; sys.stdout.buffer.write(schedule.launchd_plist(['/bin/true'], 0, 9, 0))" > "$RUNNER_TEMP/agent.plist"

@@ -2,7 +2,7 @@
 
 A window to read the CIS Benchmarks, audit this computer, apply settings and undo them. It runs on Windows, macOS, Linux, BSD and other Unix systems with a desktop.
 
-![The window after an audit of Ubuntu 24.04](docs/screenshot.png)
+![The overview after an audit of Ubuntu 24.04: the score, what to do next, and the results by chapter](docs/overview.png)
 
 The benchmarks and the scripts are not in this repo. They are in [on404/CIS-Benchmarks-Scripts](https://github.com/on404/CIS-Benchmarks-Scripts): 535 benchmarks for operating systems, servers, databases, cloud, network and mobile devices. The app downloads them when it opens for the first time (about 65 MB), or uses a copy you have.
 
@@ -30,7 +30,8 @@ python3 tools/build_app.py
 
 ## What it does
 
-- It opens the benchmark for this computer. The map at the top has one mark for each setting: tall is **ready**, short is **review**, a dot is done by hand, and the color is the result of the last audit. Click a chapter to go there in the list.
+- It opens the benchmark for this computer. **Overview** has the score, how it changed, what to do next, and the results by chapter.
+- **All settings** is the list. The map above it has one mark for each setting: tall is **ready**, short is **review**, a dot is done by hand, and the color is the result of the last audit. Click a chapter to go there.
 - **Audit** changes nothing. It gives a score and says which settings got better or worse since the audit before, and **More** compares any two audits and saves an HTML report.
 - **Run more tests** uses the audit steps in the benchmark text for settings the scripts have no check for. They need root, because without it a test can pass when it could not read a file. A result counts only when the test ran without an error, and steps that were damaged in the PDF are left out.
 - **Check by hand** shows the audit steps of any other setting, runs their commands after you read them, and keeps your verdict.
@@ -41,6 +42,8 @@ python3 tools/build_app.py
 - **Other computers** audits a list of computers, over SSH with your own keys, or over PowerShell remoting between Windows computers. It never applies anything to another computer and never asks for a password of one.
 - **Schedule audits** runs the audit every day or week with the scheduler of the system. When a setting got worse, you get a message on the desktop, and it can run a command of yours, such as one that sends mail.
 - The window speaks English, German, Spanish and French. The benchmarks stay in English.
+
+![The list of all settings, with the details of one](docs/list.png)
 
 Reports, logs, backups and your decisions go to `CIS-results` in your home folder, with a folder for each benchmark version.
 

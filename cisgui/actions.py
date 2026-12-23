@@ -62,7 +62,7 @@ class Actions:
 
     # --- buttons ---------------------------------------------------------------------------
     def audit(self):
-        if self.run or not self.benchmark or self.buttons['audit'] not in self.actions.shown or self.buttons['audit'].instate(['disabled']):
+        if self.run or not self.benchmark or not self.can_audit:
             return
         scripts = [self.script] if self.script else self.auditable()
         only = sorted(self.ticked, key=catalog.number_key) if self.script else []
@@ -297,7 +297,7 @@ class Actions:
         self.log.insert('end', '%s%s\n' % ('\n' if self.log.index('end-1c') != '1.0' else '', plan.typed()), 'muted')
         self.log.see('end')
         self.stop_button.state(['!disabled'])
-        self.bar.configure(value=0)
+        self.bar.show(0)
         self.doing.configure(text={runner.AUDIT: _('Auditing %s') % _(plan.script.level), runner.TESTS: _('Running the tests of the benchmark'),
                                    runner.APPLY: _('Saving a backup') if plan.backup else _('Applying'), runner.PREVIEW: _('Previewing'), runner.UNDO: _('Undoing'),
                                    runner.UNDO_LIST: _('Reading the backup'), runner.DELETE: _('Deleting the backup')}[plan.action])
@@ -315,7 +315,7 @@ class Actions:
             if event[0] == 'line':
                 lines.append(event[1])
             elif event[0] == 'progress':
-                self.bar.configure(value=1000.0 * event[1] / event[2])
+                self.bar.show(1000.0 * event[1] / event[2])
                 if not run.outcome.stopped:
                     word = {runner.AUDIT: _('Auditing %s'), runner.TESTS: _('Testing %s'), runner.APPLY: _('Applying %s')}.get(run.plan.action, _('Working on %s'))
                     self.doing.configure(text=word % event[3][:110])
@@ -341,6 +341,7 @@ class Actions:
         self.live[plan.script.path][number] = reports.Result(result, detail, 'benchmark' if plan.action == runner.TESTS else '', datetime.datetime.now())
         self.recompute(number)
         self.update_row(number)
+        self.overview.live()
 
     def keep(self, run, outcome):
         """An audit as root can write a report only root can read. Write the results that came line by line instead."""
