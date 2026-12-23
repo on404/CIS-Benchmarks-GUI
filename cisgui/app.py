@@ -121,7 +121,7 @@ class App(Actions):
         self.frame.pack(fill='both', expand=True)
 
         self.language = tk.StringVar(value=i18n.current)
-        side = ttk.Frame(self.frame, style='Side.TFrame', padding=(px(14), px(16), px(10), px(12)))
+        side = ttk.Frame(self.frame, style='Side.TFrame', padding=(px(14), px(16), px(10), px(12)), width=px(300))
         main = ttk.Frame(self.frame, padding=(px(22), px(16), px(18), px(8)))
         self.welcome = ttk.Frame(self.frame, padding=px(30))
         side.pack(side='left', fill='y')
@@ -258,7 +258,9 @@ class App(Actions):
         frame.pack(fill='both', expand=True)
         for box, labels, less in ((right, (self.setting_title, self.setting_state), 46), (head, (self.title, self.notice_text), 30), (self.map_side, (self.summary,), 90)):
             box.bind('<Configure>', lambda e, labels=labels, less=less: [w.configure(wraplength=max(200, e.width - px(less))) for w in labels])
-        self.frame.bind('<Configure>', self.fit_side)
+        self.frame.bind('<Configure>', lambda e: self.fit_side())
+        # The window can have its size before these are bound, and then no event comes
+        self.root.after(200, lambda: middle.winfo_exists() and (self.fit_side(), self.share(middle)))
 
         self.log_frame, self.log = theme.text_box(self.body, t, font=t.mono, height=9, wrap='char')
         if self.log_open:
@@ -276,9 +278,9 @@ class App(Actions):
         wanted = self.details_width or min(self.theme.px(440), max(self.theme.px(290), int(width * 0.4)))
         panes.sashpos(0, max(width - wanted, self.theme.px(290)))
 
-    def fit_side(self, event):
+    def fit_side(self):
         """A small window leaves less room to the list of benchmarks"""
-        self.side_frame.configure(width=self.theme.px(300 if event.width >= self.theme.px(1180) else 226))
+        self.side_frame.configure(width=self.theme.px(300 if self.frame.winfo_width() >= self.theme.px(1180) else 226))
 
     def recolor(self):
         theme.menu_colors(self.more_menu, self.theme)

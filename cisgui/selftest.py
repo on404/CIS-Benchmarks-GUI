@@ -66,6 +66,9 @@ def start(app):
         while not app.benchmark:
             yield 50
         assert len(app.benchmarks) > 500, 'only %d benchmarks' % len(app.benchmarks)
+        yield 300
+        for name, part, least in (('side bar', app.side, 150), ('map', app.strip, 250), ('list', app.table, 200), ('details', app.text, 150)):
+            assert part.winfo_ismapped() and part.winfo_width() >= app.theme.px(least), 'the %s is %d wide' % (name, part.winfo_width())
         app.show_welcome()
         yield 50
         app.use_repo(app.repo)
