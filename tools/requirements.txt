@@ -1,0 +1,2 @@
+# Only to make the app with tools/build_app.py. The app itself needs nothing but Python with Tk.
+pyinstaller==6.22.3

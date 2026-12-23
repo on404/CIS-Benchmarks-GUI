@@ -1,0 +1,13 @@
+__pycache__/
+*.pyc
+.venv/
+
+# What tools/build_app.py makes
+/build/
+/dist/
+
+# A copy of the benchmarks next to the app
+/CIS-Benchmarks-Scripts*/
+/benchmarks/
+
+.DS_Store

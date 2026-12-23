@@ -1,0 +1,174 @@
+name: test
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 5 * * 1"  # every week with the newest benchmarks, to hear about it when the app can no longer read them
+  workflow_call:          # release.yml runs the same tests, and signs what they built when there are certificates
+    inputs:
+      sign:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BENCHMARKS: ${{ github.event_name == 'schedule' && 'newest' || 'tested' }}
+
+jobs:
+  linux:
+    name: Test and build on Ubuntu 24.04
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Tk and a screen to draw on
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq python3-tk python3-venv xvfb openssh-server
+      - name: Check the shell scripts
+        run: shellcheck start-gui.sh start-gui.command cisgui/*.sh
+      - name: Oldest Python the window supports
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.9"
+      - name: Get the benchmarks
+        run: python3 cis_gui.py --get-benchmarks "$BENCHMARKS"
+      - run: python3 tools/test_app.py
+      - name: Audit, apply one setting, undo it
+        run: /usr/bin/python3 tools/test_app.py --run
+      - name: Go through the window
+        run: CIS_PYTHON=/usr/bin/python3 xvfb-run -a sh start-gui.sh --self-test --results "$RUNNER_TEMP/results"
+      - name: Build the app and go through it
+        run: |
+          /usr/bin/python3 -m venv --system-site-packages "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install --quiet -r tools/requirements.txt
+          "$RUNNER_TEMP/venv/bin/python" tools/build_app.py
+          dist/CIS-Benchmarks --get-benchmarks "$BENCHMARKS"
+          xvfb-run -a dist/CIS-Benchmarks --self-test --results "$RUNNER_TEMP/results"
+          tar -C dist -czf CIS-Benchmarks-Linux.tar.gz CIS-Benchmarks
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: CIS-Benchmarks-Linux
+          path: CIS-Benchmarks-Linux.tar.gz
+
+  windows:
+    name: Test and build on Windows Server 2025
+    runs-on: windows-2025
+    timeout-minutes: 30
+    env:
+      CAN_SIGN: ${{ inputs.sign && secrets.AZURE_CLIENT_SECRET != '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Get the benchmarks
+        run: python cis_gui.py --get-benchmarks "$env:BENCHMARKS"
+      - name: Audit and preview
+        run: python tools/test_app.py --run
+      - name: Go through the window
+        run: python cis_gui.py --self-test --results "$env:RUNNER_TEMP\results"
+      - name: Build the app
+        run: |
+          pip install --quiet -r tools/requirements.txt
+          python tools/build_app.py
+      - name: Sign the app
+        if: env.CAN_SIGN == 'true'
+        uses: azure/artifact-signing-action@208f8af4bf26cf2af8597424e3cb5582801523ba # v2.0.0
+        with:
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          endpoint: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.AZURE_SIGNING_PROFILE }}
+          files-folder: ${{ github.workspace }}\dist
+          files-folder-filter: exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+      - name: Go through the app
+        run: |
+          foreach ($options in @('--get-benchmarks', $env:BENCHMARKS), @('--self-test', '--results', "$env:RUNNER_TEMP\results")) {
+            $p = Start-Process -FilePath dist\CIS-Benchmarks.exe -ArgumentList $options -Wait -PassThru
+            if ($p.ExitCode -ne 0) { throw "The app failed with $options, exit code $($p.ExitCode)" }
+          }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: CIS-Benchmarks-Windows
+          path: dist/CIS-Benchmarks.exe
+
+  macos:
+    name: Test and build on macOS 15
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      CAN_SIGN: ${{ inputs.sign && secrets.APPLE_CERTIFICATE != '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Get the benchmarks
+        run: python3 cis_gui.py --get-benchmarks "$BENCHMARKS"
+      - name: Audit
+        run: python3 tools/test_app.py --run
+      - name: Go through the window
+        run: sh start-gui.command --self-test --results "$RUNNER_TEMP/results"
+      - name: Check what launchd would read
+        run: |
+          python3 -c "import sys; from cisgui import schedule; sys.stdout.buffer.write(schedule.launchd_plist(['/bin/true'], 0, 9, 0))" > "$RUNNER_TEMP/agent.plist"
+          plutil -lint "$RUNNER_TEMP/agent.plist"
+      - name: Unpack the signing certificate
+        if: env.CAN_SIGN == 'true'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+        run: |
+          keychain="$RUNNER_TEMP/sign.keychain-db"
+          password=$(openssl rand -hex 16)
+          printf '%s' "$APPLE_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/sign.p12"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 3600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$RUNNER_TEMP/sign.p12" -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign -k "$keychain"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          rm "$RUNNER_TEMP/sign.p12"
+          identity=$(security find-identity -v -p codesigning "$keychain" | awk '/Developer ID Application/ { print $2; exit }')
+          echo "CIS_SIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
+      - name: Build the app and go through it
+        run: |
+          pip install --quiet -r tools/requirements.txt
+          python3 tools/build_app.py
+          dist/CIS-Benchmarks.app/Contents/MacOS/CIS-Benchmarks --get-benchmarks "$BENCHMARKS"
+          dist/CIS-Benchmarks.app/Contents/MacOS/CIS-Benchmarks --self-test --results "$RUNNER_TEMP/results"
+      - name: Have Apple check the app
+        if: env.CAN_SIGN == 'true'
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          ditto -c -k --keepParent dist/CIS-Benchmarks.app "$RUNNER_TEMP/check.zip"
+          xcrun notarytool submit "$RUNNER_TEMP/check.zip" --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD" --wait
+          xcrun stapler staple dist/CIS-Benchmarks.app
+      - name: Pack the app
+        run: ditto -c -k --keepParent dist/CIS-Benchmarks.app CIS-Benchmarks-macOS.zip
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: CIS-Benchmarks-macOS
+          path: CIS-Benchmarks-macOS.zip

@@ -1,0 +1,62 @@
+name: release
+
+# Push a tag such as v1.0.0. This tests and builds the app on Windows, macOS and Linux and makes a draft release.
+# Look at the draft, then publish it. tools/RELEASING.md has how to add certificates.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    name: Check the version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: test "$(python3 cis_gui.py --version)" = "CIS-Benchmarks-GUI ${GITHUB_REF_NAME#v}"
+
+  build:
+    needs: version
+    uses: ./.github/workflows/test.yml
+    with:
+      sign: true
+    secrets: inherit
+
+  release:
+    name: Draft the release
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write         # make the draft release
+      id-token: write         # sign the proof of where the files were built
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: apps
+      - name: Name the files and count their checksums
+        run: |
+          name="CIS-Benchmarks-GUI-${GITHUB_REF_NAME#v}"
+          mkdir out
+          cp apps/CIS-Benchmarks-Windows/CIS-Benchmarks.exe "out/$name-Windows.exe"
+          cp apps/CIS-Benchmarks-macOS/CIS-Benchmarks-macOS.zip "out/$name-macOS.zip"
+          cp apps/CIS-Benchmarks-Linux/CIS-Benchmarks-Linux.tar.gz "out/$name-Linux.tar.gz"
+          (cd out && sha256sum "$name"-* > SHA256SUMS)
+          sed "s|OWNER/REPO|$GITHUB_REPOSITORY|" tools/release_notes.md > notes.md
+      - name: Proof of where the files were built
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: out/*
+      - name: Draft the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "CIS Benchmarks GUI ${GITHUB_REF_NAME#v}" --notes-file notes.md out/*

@@ -1,0 +1,182 @@
+"""Where the benchmarks come from. They are not part of this app: they are in another repo, on404/CIS-Benchmarks-Scripts.
+
+The app downloads the version it was tested with, named by its commit. A newer one comes only when you ask for it, because the
+app runs these scripts, some of them as administrator. A copy you have yourself, such as a git clone, works too."""
+import datetime
+import http.client
+import json
+import os
+import platform
+import shutil
+import ssl
+import stat
+import tempfile
+import urllib.error
+import urllib.request
+import zipfile
+
+from . import catalog
+from .i18n import _
+
+REPO = 'on404/CIS-Benchmarks-Scripts'
+TESTED = '3eb4705fc7d56e1d1df154b4bd2944cebc1d065c'
+TESTED_DATE = '2026-12-22'
+NOTE = '.downloaded.json'
+LIMIT = 500 * 1024 * 1024       # a download or a folder far over what the benchmarks need is not them
+
+
+class SourceError(Exception):
+    pass
+
+
+class Stopped(SourceError):
+    pass
+
+
+def place():
+    """The folder the app downloads to. Short, because Windows has a limit of 260 characters for a path"""
+    if os.name == 'nt':
+        base = os.environ.get('LOCALAPPDATA') or os.path.expanduser('~')
+        return os.path.join(base, 'CIS-GUI', 'benchmarks')
+    if platform.system() == 'Darwin':
+        return os.path.expanduser('~/Library/Application Support/cis-benchmarks-gui/benchmarks')
+    return os.path.join(os.environ.get('XDG_DATA_HOME') or os.path.expanduser('~/.local/share'), 'cis-benchmarks-gui', 'benchmarks')
+
+
+def about(folder):
+    """{'commit', 'date'} of benchmarks this app downloaded, or {} for a copy of your own"""
+    try:
+        with open(os.path.join(folder, NOTE), encoding='utf-8') as f:
+            data = json.load(f)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def context():
+    """Check certificates. A Python from python.org on a Mac, and a packaged app, do not know where the system keeps them"""
+    out = ssl.create_default_context()
+    for path in ('/etc/ssl/cert.pem', '/etc/ssl/certs/ca-certificates.crt', '/etc/pki/tls/certs/ca-bundle.crt', '/etc/ssl/ca-bundle.pem'):
+        if os.path.exists(path):
+            try:
+                out.load_verify_locations(cafile=path)
+            except (OSError, ssl.SSLError):
+                pass
+    return out
+
+
+def fetch(url):
+    try:
+        return urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'CIS-Benchmarks-GUI'}), timeout=60, context=context())
+    except urllib.error.HTTPError as e:
+        raise SourceError(_('GitHub answered with error %d.') % e.code)
+    except (urllib.error.URLError, OSError) as e:
+        raise SourceError(_('GitHub could not be reached: %s') % getattr(e, 'reason', e))
+
+
+def newest():
+    """(commit, date) of the newest benchmarks"""
+    with fetch('https://api.github.com/repos/%s/commits/main' % REPO) as answer:
+        try:
+            data = json.loads(answer.read(4 * 1024 * 1024).decode('utf-8'))
+            commit, date = data['sha'], data['commit']['committer']['date'][:10]
+            datetime.datetime.strptime(date, '%Y-%m-%d')
+            if len(commit) != 40 or not all(c in '0123456789abcdef' for c in commit):
+                raise ValueError(commit)
+        except (ValueError, KeyError, TypeError):
+            raise SourceError(_('GitHub gave an answer the app does not understand.'))
+    return commit, date
+
+
+def download(commit=TESTED, date=TESTED_DATE, folder=None, say=lambda done, total: None, stopped=lambda: False):
+    """Download one version and put it in place of the one before. say gets the bytes so far. Returns the folder."""
+    folder = folder or place()
+    parent = os.path.dirname(folder)
+    os.makedirs(parent, mode=0o700, exist_ok=True)
+    work = tempfile.mkdtemp(prefix='new', dir=parent)
+    try:
+        path, done = os.path.join(work, 'z'), 0
+        with fetch('https://codeload.github.com/%s/zip/%s' % (REPO, commit)) as answer, open(path, 'wb') as f:
+            total = int(answer.headers.get('Content-Length') or 0)
+            while True:
+                try:
+                    part = answer.read(256 * 1024)
+                except (OSError, http.client.HTTPException) as e:
+                    raise SourceError(_('GitHub could not be reached: %s') % e)
+                if not part:
+                    break
+                if stopped():
+                    raise Stopped(_('The download was stopped.'))
+                f.write(part)
+                done += len(part)
+                if done > LIMIT:
+                    raise SourceError(_('This download is not the benchmarks.'))
+                say(done, total)
+        fresh = os.path.join(work, 'b')
+        unpack(path, fresh, commit, stopped)
+        check(fresh)
+        with open(os.path.join(fresh, NOTE), 'w', encoding='utf-8') as f:
+            json.dump({'commit': commit, 'date': date}, f)
+        put_in_place(fresh, folder, os.path.join(work, 'old'))
+        return folder
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def unpack(path, folder, commit, stopped=lambda: False):
+    """Unpack the zip from GitHub without the spreadsheets, which hold the same text as the JSON files. Only plain files and
+    folders inside the one folder of the zip: nothing in it can be written somewhere else."""
+    try:
+        with zipfile.ZipFile(path) as z:
+            if z.comment.decode('ascii', 'replace') != commit:
+                raise SourceError(_('This download is not the benchmarks.'))
+            size = 0
+            for item in z.infolist():
+                if stopped():
+                    raise Stopped(_('The download was stopped.'))
+                parts = item.filename.split('/')[1:]
+                if not parts or not parts[-1]:
+                    continue                    # a folder
+                if any(p in ('', '.', '..') or '\\' in p or ':' in p for p in parts):
+                    raise SourceError(_('This download is not the benchmarks.'))
+                mode = item.external_attr >> 16
+                if parts[0].startswith('.') or parts[-1].endswith('.xlsx') or stat.S_ISLNK(mode):
+                    continue
+                size += item.file_size
+                if size > LIMIT:
+                    raise SourceError(_('This download is not the benchmarks.'))
+                target = os.path.join(folder, *parts)
+                os.makedirs(os.path.dirname(target), exist_ok=True)
+                with z.open(item) as source, open(target, 'wb') as f:
+                    shutil.copyfileobj(source, f)
+                if mode & 0o111:
+                    os.chmod(target, 0o755)
+    except (zipfile.BadZipFile, EOFError, ValueError) as e:
+        raise SourceError(_('The download is damaged: %s') % e)
+
+
+def check(folder):
+    """Can this version of the app read them? A newer script with another layout would show no settings"""
+    if not catalog.is_repo(folder):
+        raise SourceError(_('This download is not the benchmarks.'))
+    benchmarks = catalog.load(folder)
+    scripts = [s for b in benchmarks for s in b.scripts]
+    empty = sum(1 for s in scripts if not s.settings)
+    if not scripts or empty * 50 > len(scripts):
+        raise SourceError(_('These benchmarks need a newer version of the app.'))
+
+
+def put_in_place(fresh, folder, old):
+    """Swap the folders. When the second step fails, the benchmarks from before come back"""
+    there = os.path.isdir(folder)
+    try:
+        if there:
+            os.rename(folder, old)
+        try:
+            os.rename(fresh, folder)
+        except OSError:
+            if there:
+                os.rename(old, folder)
+            raise
+    except OSError as e:
+        raise SourceError(_('The benchmarks could not be saved: %s') % e)
