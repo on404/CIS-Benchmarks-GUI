@@ -13,6 +13,7 @@ import plistlib
 import struct
 import subprocess
 import sys
+import sysconfig
 import tempfile
 import zlib
 
@@ -61,6 +62,8 @@ def main():
             if name.endswith(('.sh', '.ps1')):
                 command += ['--add-data', os.path.join(ROOT, 'cisgui', name) + os.pathsep + 'cisgui']
         command += ['--add-data', os.path.join(ROOT, 'cisgui', 'lang') + os.pathsep + os.path.join('cisgui', 'lang')]
+        if system == 'Darwin' and 'universal2' in sysconfig.get_platform():
+            command += ['--target-arch', 'universal2']      # one app for Intel and Apple silicon, when this Python holds both
         if system == 'Darwin' and os.environ.get('CIS_SIGN_IDENTITY'):
             # The packaged Python loads its own libraries, which the protection Apple asks for has to allow
             rights = os.path.join(tmp, 'rights.plist')

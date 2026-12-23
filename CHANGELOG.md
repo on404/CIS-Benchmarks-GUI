@@ -11,6 +11,7 @@
 - The first start asks for the benchmarks on a page of its own.
 - **Copy** copies the commands on the screen.
 - Settings are in order of their number, also for Windows. Buttons that cannot work on this computer are left out.
+- The Mac app holds the version for Intel and the one for Apple silicon.
 - A release takes one click on GitHub, and the `test` workflow keeps a picture of the window on each system.
 
 ## 1.0.0
