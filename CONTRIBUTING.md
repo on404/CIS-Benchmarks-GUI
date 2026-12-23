@@ -11,7 +11,7 @@ python3 cis_gui.py --self-test           # goes through every kind of screen and
 python3 tools/test_app.py --run          # only on a test computer: applies a setting and undoes it
 ```
 
-The `test` workflow runs all of this on Ubuntu, Windows and macOS for every push.
+The `test` workflow runs all of this on Ubuntu, Windows and macOS for every push to `main` and every pull request.
 
 ## Where things are
 

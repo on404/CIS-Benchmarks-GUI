@@ -2,7 +2,7 @@ name: test
 
 on:
   push:
-    branches: ["**"]
+    branches: [main]    # other branches are tested once, by their pull request
   pull_request:
   workflow_dispatch:
   schedule:

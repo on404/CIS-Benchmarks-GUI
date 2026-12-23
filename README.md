@@ -75,7 +75,7 @@ python3 cis_gui.py --audit --level l1 --alert-command 'mail -s "$CIS_ALERT" me@e
 | macOS 15 | Audit, the window and the app. Not apply and undo |
 | Not yet | BSD, scheduled audits on Windows and macOS, PowerShell remoting between two Windows computers |
 
-The `test` workflow repeats the audits and goes through the window on all three systems for every push, and every week with the newest benchmarks.
+The `test` workflow repeats the audits and goes through the window on all three systems for every push to `main` and every pull request, and every week with the newest benchmarks.
 
 ## License
 
