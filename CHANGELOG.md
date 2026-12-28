@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.2.1
+
+- **Look for newer benchmarks** also works when GitHub refuses with error 403, which it does after many questions from one office or shared computer. The weekly test on GitHub failed because of this.
+
 ## 1.2.0
 
 - **An overview to start on**: the score as a ring that fills while the audit runs, how the score changed over time, what to do next with one button each, and the results by chapter with the first settings that fail.

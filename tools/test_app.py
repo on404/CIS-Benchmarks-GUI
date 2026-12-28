@@ -13,6 +13,7 @@ The window itself: python3 cis_gui.py --self-test
 import argparse
 import ast
 import datetime
+import io
 import getpass
 import glob
 import json
@@ -323,6 +324,41 @@ def test_source():
     print('A download unpacks safely.')
 
 
+def test_newest():
+    """GitHub can refuse to say which benchmarks are the newest. Then the feed of the commits has to do"""
+    commit, older = 'a1' * 20, 'b2' * 20
+    api = '{"sha": "%s", "commit": {"committer": {"date": "2026-12-23T12:56:35Z"}}}' % commit
+    feed = ('<feed><id>tag:github.com,2008:/x/commits/main</id><updated>2030-01-01T00:00:00Z</updated>' + ''.join(
+        '<entry>\n<id>tag:github.com,2008:Grit::Commit/%s</id>\n<title>Fix</title>\n<updated>%sT12:56:35Z</updated></entry>' % x
+        for x in ((commit, '2026-12-23'), (older, '2026-12-22'))) + '</feed>')
+    refused = source.SourceError('GitHub answered with error 403.')
+    asked, real = [], source.fetch
+
+    def answer(first, second):
+        def fetch(url):
+            asked.append(url)
+            text = first if 'api.github.com' in url else second
+            if isinstance(text, Exception):
+                raise text
+            return io.BytesIO(text.encode('utf-8'))
+        del asked[:]
+        source.fetch = fetch
+        try:
+            return source.newest()
+        except source.SourceError:
+            return 'error'
+    try:
+        same(answer(api, refused), (commit, '2026-12-23'), 'the newest benchmarks')
+        same(len(asked), 1, 'the feed is only for when GitHub refuses')
+        for bad in (refused, 'no JSON', '{}', '[]', '{"sha": "../x", "commit": {"committer": {"date": "2026-12-23"}}}'):
+            same(answer(bad, feed), (commit, '2026-12-23'), 'the newest benchmarks from the feed')
+        for bad in (refused, '<feed></feed>', feed.replace('a1', 'zz').replace('b2', 'zz'), feed.replace('2026-', '2026-9')):
+            same(answer(refused, bad), 'error', 'a clear error when nothing helps')
+    finally:
+        source.fetch = real
+    print('The newest benchmarks are found, also when GitHub refuses.')
+
+
 def test_run(benchmarks):
     computer = system.this_computer()
     mine = [s for b in benchmarks if not b.archived for s in b.scripts if system.is_for(s, computer) and s.prefix == 'l1']
@@ -448,6 +484,7 @@ def main():
     test_languages()
     test_schedule()
     test_source()
+    test_newest()
     if a.run:
         test_run(benchmarks)
     print('Test passed.')

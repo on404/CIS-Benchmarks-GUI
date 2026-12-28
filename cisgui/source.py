@@ -7,6 +7,7 @@ import http.client
 import json
 import os
 import platform
+import re
 import shutil
 import ssl
 import stat
@@ -75,17 +76,39 @@ def fetch(url):
 
 
 def newest():
-    """(commit, date) of the newest benchmarks"""
-    with fetch('https://api.github.com/repos/%s/commits/main' % REPO) as answer:
-        try:
-            data = json.loads(answer.read(4 * 1024 * 1024).decode('utf-8'))
-            commit, date = data['sha'], data['commit']['committer']['date'][:10]
-            datetime.datetime.strptime(date, '%Y-%m-%d')
-            if len(commit) != 40 or not all(c in '0123456789abcdef' for c in commit):
-                raise ValueError(commit)
-        except (ValueError, KeyError, TypeError):
-            raise SourceError(_('GitHub gave an answer the app does not understand.'))
-    return commit, date
+    """(commit, date) of the newest benchmarks. GitHub answers this question only 60 times an hour for one internet address, so in
+    an office, or on a shared computer, it can refuse. The feed of the same commits has no such limit."""
+    try:
+        return ask('https://api.github.com/repos/%s/commits/main' % REPO, from_api)
+    except SourceError:
+        return ask('https://github.com/%s/commits/main.atom' % REPO, from_feed)
+
+
+def from_api(text):
+    data = json.loads(text)
+    return data['sha'], data['commit']['committer']['date'][:10]
+
+
+def from_feed(text):
+    """The first commit in the feed is the newest"""
+    found = re.search(r'<entry>.*?Commit/([0-9a-f]{40})</id>.*?<updated>(\d{4}-\d\d-\d\d)T', text, re.S)
+    if not found:
+        raise ValueError('no commit')
+    return found.group(1), found.group(2)
+
+
+def ask(url, read):
+    try:
+        with fetch(url) as answer:
+            commit, date = read(answer.read(4 * 1024 * 1024).decode('utf-8'))
+        datetime.datetime.strptime(date, '%Y-%m-%d')
+        if not re.match(r'[0-9a-f]{40}$', commit):
+            raise ValueError(commit)
+        return commit, date
+    except (ValueError, KeyError, TypeError):
+        raise SourceError(_('GitHub gave an answer the app does not understand.'))
+    except (OSError, http.client.HTTPException) as e:       # the connection broke while reading
+        raise SourceError(_('GitHub could not be reached: %s') % e)
 
 
 def download(commit=TESTED, date=TESTED_DATE, folder=None, say=lambda done, total: None, stopped=lambda: False):
