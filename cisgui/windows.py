@@ -8,7 +8,7 @@ import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from . import VERSION, auditscript, catalog, headless, i18n, remote, reports, runner, schedule, source, store, system
+from . import VERSION, auditscript, catalog, headless, i18n, remote, reports, runner, schedule, source, store, system, trust
 from .i18n import N_, _, n_
 from .theme import Dialog, Progress, Segments, pick_from, scrolled, text_box
 
@@ -173,12 +173,14 @@ class SettingsWindow(Dialog):
         box = row(4, _('Benchmarks'))
         mine = source.about(app.repo) if app.repo else {}
         text = _('Version of %s') % reports.nice(reports.when(mine.get('date')), False) + '\n' + _('Downloaded from %s') % source.REPO if mine else home(app.repo) if app.repo else _('There are no benchmarks yet')
+        if app.repo:
+            text += '\n' + self.safety(app.repo)
         ttk.Label(box, text=text, wraplength=px(420), justify='left').pack(anchor='w', pady=(px(5), px(6)))
         line = ttk.Frame(box)
         line.pack(anchor='w')
         choices = [(_('Look for newer benchmarks'), app.look_for_newer)] if app.repo else []
-        if app.repo and mine.get('commit') != source.TESTED:
-            choices.append((_('Use the version this app was tested with'), app.get_benchmarks))
+        if mine:            # also when something changed them after the download
+            choices.append((_('Download them again') if mine.get('commit') == source.TESTED else _('Use the version this app was tested with'), app.get_benchmarks))
         choices.append((_('Choose another folder'), app.choose_repo))
         for name, command in choices:
             b = ttk.Button(line, text=name, command=lambda command=command: self.leave(command))
@@ -186,8 +188,23 @@ class SettingsWindow(Dialog):
             b.state(busy)
         ttk.Checkbutton(box, text=_('Show archived versions'), variable=app.archived, command=app.fill_side).pack(anchor='w', pady=(px(2), 0))
 
-        ttk.Label(self.bar, style='Muted.TLabel', text='CIS Benchmarks GUI ' + VERSION).pack(side='left')
+        box = row(5, _('This app'))
+        text = _('Version %s') % VERSION + (', ' + _('version %s is out') % app.newer if app.newer else '')
+        ttk.Label(box, text=text).pack(anchor='w', pady=(px(5), px(6)))
+        b = ttk.Button(box, text=_('Download page') if app.newer else _('Look for a new version'), command=lambda: self.leave(app.open_releases if app.newer else app.look_for_app))
+        b.pack(anchor='w', pady=(0, px(6)))
+        b.state(busy)
+        self.updates = tk.BooleanVar(value=bool(app.config.get('updates')))
+        ttk.Checkbutton(box, text=_('Look once a day when the app opens'), variable=self.updates,
+                        command=lambda: (app.save_config(updates=self.updates.get()), app.show_footer())).pack(anchor='w')
+
         self.buttons((_('Close'), lambda: self.close(None), 'TButton'))
+
+    def safety(self, repo):
+        try:
+            return _('Each file is checked before it runs') if trust.checked(repo) else _('Your own copy: the app does not check it before it runs')
+        except OSError as e:
+            return str(e)
 
     def speak(self):
         """The window is drawn again in the other language, and this one with it"""
@@ -306,6 +323,11 @@ class ByHandDialog(Dialog):
         if found and not messagebox.askokcancel(_('Check by hand'), _(
                 'An audit only reads, but this part can change the computer:\n\n%s\n\nRun it?') % found.group(0).strip(), parent=self, icon='warning'):
             return
+        try:
+            trust.check(self.app.benchmark.json_path, self.app.benchmark.mark)
+        except OSError as e:
+            messagebox.showerror(_('Check by hand'), str(e), parent=self)
+            return
         place = tempfile.mkdtemp(prefix='.tests-', dir=store.make(self.app.folder()))
         path = os.path.join(place, 'steps.sh')
         with open(path, 'w', encoding='utf-8', newline='\n') as f:
@@ -355,7 +377,7 @@ class CompareDialog(Dialog):
         self.script, self.folder, self.decisions, self.words, self.on_select = script, folder, decisions, words, on_select
         self.numbers = [s.number for s in script.settings]
         ttk.Label(self.body, text=_('What changed between two audits'), style='Title.TLabel').pack(anchor='w', pady=(0, px(10)))
-        moments = reports.full_audits(folder, script.name, len(self.numbers))[:40]
+        moments = reports.full_audits(folder, script.name, len(self.numbers), 40)
         frame, self.tree = scrolled(self.body, theme, ttk.Treeview, columns=('title', 'old', 'new'), height=16, selectmode='browse', style='Compare.Treeview')
         if len(moments) < 2:
             ttk.Label(self.body, text=_('There is only one audit so far. Audit again later to see what changed.') if moments else

@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.3.0
+
+- **The app checks each script before it runs.** The download gets a list with the fingerprint of every file, and for the versions this app was tested with the fingerprint of that list is in the app itself. A script that was changed afterwards does not run. A copy you chose yourself, such as a git clone, is not checked.
+- **The Linux app starts on older systems**: Ubuntu 20.04, Debian 11, RHEL 8 and everything newer. Version 1.2 needed Ubuntu 24.04 or newer.
+- **Settings shows new versions of the app**, when you press the button, or once a day if you turn that on. It is off at first.
+- **Look for newer benchmarks** no longer offers 65 MB when only the README changed.
+- Faster with many audits: with one a day for a year, the app starts in 1 second instead of 3, and the overview opens at once.
+- The keyboard works everywhere: Tab goes to the chapters, the levels, the history and the map, the arrow keys go through them, and Enter opens one.
+- "Accepted" is easier to read in the light theme.
+- On Windows, the list of what an undo puts back has only that. It also had lines such as "Set Alias", from PowerShell itself.
+- On older Linux systems, typing a colored emoji no longer closes the app.
+- GitHub now applies settings, undoes them and runs a scheduled audit on real Windows and macOS for each new version, and presses the buttons of the window on Ubuntu. Before, it only audited on Windows and macOS.
+- There is a form to report a problem.
+
 ## 1.2.1
 
 - **Look for newer benchmarks** also works when GitHub refuses with error 403, which it does after many questions from one office or shared computer. The weekly test on GitHub failed because of this.

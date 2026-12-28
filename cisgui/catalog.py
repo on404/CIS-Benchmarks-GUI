@@ -1,4 +1,5 @@
 """Find the benchmarks in a copy of on404/CIS-Benchmarks-Scripts and read their scripts and JSON files. No window code here."""
+import hashlib
 import json
 import os
 import re
@@ -157,7 +158,7 @@ class Benchmark:
         order = list(LEVELS)
         self.scripts = [Script(os.path.join(self.path, f)) for f in files if f.endswith(('.sh', '.ps1', '.cfg', '.sql', '.txt'))]
         self.scripts.sort(key=lambda s: (order.index(s.prefix) if s.prefix in order else 99, s.name))
-        self._records = None
+        self._records, self.mark = None, None     # mark: the SHA-256 of the JSON file the records came from
 
     @property
     def label(self):
@@ -169,8 +170,10 @@ class Benchmark:
         if self._records is None:
             data = {}
             if self.json_path:
-                with open(self.json_path, encoding='utf-8') as f:
-                    data = json.load(f)
+                with open(self.json_path, 'rb') as f:
+                    text = f.read()
+                self.mark = hashlib.sha256(text).hexdigest()
+                data = json.loads(text.decode('utf-8'))
             self._records = {r['Number']: r for r in data.get('recommendations', [])}
         return self._records
 

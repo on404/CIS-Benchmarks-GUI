@@ -8,9 +8,10 @@ import sys
 import threading
 import tkinter as tk
 import traceback
+import webbrowser
 from tkinter import filedialog, messagebox, ttk
 
-from . import catalog, i18n, reports, runner, source, store, system, theme
+from . import VERSION, VERSION_DATE, catalog, i18n, reports, runner, source, store, system, theme, trust
 from .actions import NAME, Actions
 from .overview import Overview
 from .rows import Line, Rows
@@ -57,6 +58,13 @@ def steps(text):
     return out
 
 
+class Choice:
+    """What refresh() found out: which buttons to show, and what to say above them"""
+
+    def __init__(self):
+        self.show, self.disabled, self.notice, self.forceable, self.admin = [], set(), '', False, False
+
+
 class App(Actions):
     words = RESULT
 
@@ -88,7 +96,7 @@ class App(Actions):
         self.profile = tk.StringVar(value=self.config.get('profile', ''))
         self.force, self.as_admin = tk.BooleanVar(), tk.BooleanVar()
         self.archived = tk.BooleanVar(value=bool(self.config.get('archived')))
-        self.log_open, self.looking, self.asked = False, False, False
+        self.log_open, self.looking, self.asked, self.newer = False, False, False, ''
         self.closed = set()                                 # parts of the list that are folded
         self.details_width, self.narrow = 0, None
         self.page = self.wanted = 'overview'
@@ -132,6 +140,8 @@ class App(Actions):
         self.search.pack(fill='x', padx=(0, px(4)))
         low = ttk.Frame(side, style='Side.TFrame')
         low.pack(side='bottom', fill='x', pady=(px(10), 0))
+        self.update_button = ttk.Button(low, style='Side.TButton')
+        t.icon(self.update_button, 'update', 'side_muted')
         self.computers_button = ttk.Button(low, style='Side.TButton', text=_('Other computers'), command=self.computers)
         self.computers_button.pack(fill='x')
         t.icon(self.computers_button, 'computers', 'side_muted')
@@ -360,6 +370,10 @@ class App(Actions):
 
         def work():
             try:
+                trust.checked(self.repo)        # here, so the first run does not wait for it
+            except OSError:
+                pass                            # the app says so when something is about to run
+            try:
                 loaded.put(catalog.load(self.repo))
             except OSError as e:
                 loaded.put(e)
@@ -381,6 +395,8 @@ class App(Actions):
             self.fill_side()
             self.show_benchmark(next((b for b in found if b.folder == before), None) or
                                 (self.mine[0] if self.mine and not self.mine[0].archived else found[0]))
+            if not self.options.self_test:
+                self.root.after(1500, self.look_by_itself)
         threading.Thread(target=work, daemon=True).start()
         self.root.after(40, wait)
 
@@ -402,14 +418,13 @@ class App(Actions):
         if found:
             self.use_repo(found)
 
-    def look_for_newer(self):
-        """Ask GitHub in the background, then ask the user"""
+    def ask_github(self, question, done):
+        """Ask in the background, so the window does not wait. done gets the answer or the error"""
         self.looking, answers = True, queue.Queue()
-        self.say(_('Looking for newer benchmarks'))
 
         def work():
             try:
-                answers.put(source.newest())
+                answers.put(question())
             except (source.SourceError, OSError) as e:
                 answers.put(e)
 
@@ -420,19 +435,65 @@ class App(Actions):
                 self.root.after(80, wait)
                 return
             self.looking = False
+            done(found)
+        threading.Thread(target=work, daemon=True).start()
+        self.root.after(80, wait)
+
+    def look_for_newer(self):
+        """Newer benchmarks? A version with the same benchmarks, for example with a new README, is no reason to download"""
+        self.say(_('Looking for newer benchmarks'))
+        mine = source.about(self.repo or '').get('commit')
+
+        def question():
+            commit, date = source.newest()
+            return commit, date, commit == mine or bool(mine) and source.same_benchmarks(mine, commit)
+
+        def done(found):
             self.show_summary()
             if isinstance(found, Exception):
                 messagebox.showerror(NAME, str(found))
-            elif found[0] == source.about(self.repo or '').get('commit'):
+            elif found[2]:
                 messagebox.showinfo(NAME, _('You have the newest benchmarks.'))
             elif self.run:
                 self.say(_('A script is running. Wait until it is done, or stop it.'))
             elif found[0] == source.TESTED or messagebox.askokcancel(NAME, _(
                     'There are benchmarks from %s. This app was tested with the ones from %s, so read the commands before you apply a setting.\n\nDownload them?') % (
                         reports.nice(reports.when(found[1]), False), reports.nice(reports.when(source.TESTED_DATE), False))):
-                self.get_benchmarks(found)
-        threading.Thread(target=work, daemon=True).start()
-        self.root.after(80, wait)
+                self.get_benchmarks(found[:2])
+        self.ask_github(question, done)
+
+    def look_for_app(self, quiet=False):
+        """Is there a newer version of this app? quiet: only show the button in the side bar when there is"""
+        if self.looking or self.run:
+            return
+
+        def done(found):
+            if not isinstance(found, Exception):
+                self.newer = found
+                self.save_config(looked=datetime.date.today().isoformat())
+                self.show_footer()
+            if quiet:
+                return
+            if isinstance(found, Exception):
+                messagebox.showerror(NAME, str(found))
+            elif not found:
+                messagebox.showinfo(NAME, _('You have the newest version of this app: %s') % VERSION)
+            elif messagebox.askokcancel(NAME, _('Version %s of this app is out. You have %s.\n\nOpen the page to download it?') % (found, VERSION)):
+                self.open_releases()
+        self.ask_github(source.newer_app, done)
+
+    def look_by_itself(self):
+        """Once a day, and only when you turned it on in Settings. The app never asks GitHub anything by itself otherwise"""
+        if self.config.get('updates') and self.config.get('looked') != datetime.date.today().isoformat():
+            self.look_for_app(quiet=True)
+
+    def open_releases(self):
+        webbrowser.open('https://github.com/%s/releases' % source.APP)
+
+    def is_old(self):
+        """This version is three months old. The app knows that without asking anybody"""
+        made = reports.when(VERSION_DATE)
+        return (datetime.datetime.now() - made).days > 90 and not self.config.get('updates')
 
     def fill_side(self):
         words = self.search.get().lower().split()
@@ -529,7 +590,7 @@ class App(Actions):
         numbers = [s.number for s in script.settings]
         state = self.states[script.path] = reports.State(folder, script.name, count)
         self.changes[script.path] = None
-        dates = reports.full_audits(folder, script.name, count)[:2] if state.moment else []
+        dates = reports.full_audits(folder, script.name, count, 2) if state.moment else []
         if len(dates) == 2:
             before = reports.State(folder, script.name, count, until=dates[1])
             self.changes[script.path] = reports.compare(before.results(numbers, self.decisions), state.results(numbers, self.decisions), script.settings) + (dates[1],)
@@ -629,29 +690,26 @@ class App(Actions):
         return sum(len(c[1]) for c in changes if c), len(self.worse())
 
     def history(self):
-        """[(moment, passed, failed)] of the last full audits, oldest first"""
+        """[(moment, passed, failed)] of the last full audits, oldest first. The tests of the benchmark run right after an audit, so
+        they count with it: up to a second before the next audit"""
         script = self.script
         if not script:
             return []
         folder, count = self.folder(), len(script.settings)
         out = []
-        moments = reports.full_audits(folder, script.name, count)[:12]
+        moments = reports.full_audits(folder, script.name, count, 12)
         if not moments:
             return []
-        for moment in reversed(moments[1:]):
+        for i in range(len(moments) - 1, 0, -1):
+            moment = moments[i]
             key = (folder, script.path, moment, len(self.decisions.accepted), len(self.decisions.marked))
             if key not in self.past:
-                found = collections.Counter(r.result for r in reports.State(folder, script.name, count, until=self.until(folder, script, moment)).results(
+                found = collections.Counter(r.result for r in reports.State(folder, script.name, count, until=moments[i - 1] - datetime.timedelta(seconds=1)).results(
                     [s.number for s in script.settings], self.decisions).values())
                 self.past[key] = (moment, found['pass'], found['fail'])
             out.append(self.past[key])
         tally = self.tally()[0]         # the newest is what the screen shows. It is not kept: its tests can still run
         return out + [(moments[0], tally['pass'], tally['fail'])]
-
-    def until(self, folder, script, moment):
-        """The tests of the benchmark run right after an audit, so they count with it: up to the next audit"""
-        later = [m for m in reports.full_audits(folder, script.name, len(script.settings)) if m > moment]
-        return min(later) - datetime.timedelta(seconds=1) if later else None
 
     def unready(self):
         """The settings that fail and that the script does not repair by itself"""
@@ -1095,90 +1153,122 @@ class App(Actions):
         if not self.benchmark:
             self.actions.show([])
             return
-        script, px, show, disabled = self.script, self.theme.px, [], set()
-        notice, forceable, admin, self.failing = '', False, False, []
-        n = len(self.ticked)
-        if self.source:
-            moment = max([self.states[s.path].moment for s in self.benchmark.scripts if self.states[s.path].moment], default=None)
-            notice = _('You are looking at the results of %s.') % self.source + (' ' + _('Audited %s.') % reports.nice(moment) if moment else '')
-            show = ['commands'] if script else []
-        elif not script:
-            if self.auditable():
-                self.buttons['audit'].configure(text=_('Audit every level'))
-                show = ['audit']
-                tests = sum(len(self.tests(s)) for s in self.auditable())
-                if tests:
-                    self.buttons['tests'].configure(text=n_('Run %d more test', 'Run %d more tests', tests))
-                    show.append('tests')
-            elif not self.benchmark.scripts:
-                notice = _('There is no script for this benchmark. The steps for each recommendation are under Fix.')
-        else:
-            ok, notice, forceable = self.runs_here(script)
-            notice = self.why(notice, script) if notice else ''
-            local = script.kind == catalog.APP and 'as administrator' in script.needs
-            if script.kind == catalog.APP and ok and not local:
-                ok, notice = False, _('These commands need %s. Tick the ones you want, then copy them to that window.') % script.needs
-            elif script.kind == catalog.APP and ok:
-                notice = _('Every setting here needs a review. Tick the ones you want to run.')
-            if ok and self.needs_admin_window(script):
-                ok, admin = False, True
-                notice = _('Windows needs administrator rights to audit or change these settings.')
-            accepted = [] if n else self.accepted(script)
-            many = len([s for s in runner.Plan(script, runner.APPLY, self.ticked, self.profile.get(), skip=accepted).scope() if n or not s.holes])
-            failing = [] if n or not ok else self.fixable(script)
-            self.failing = failing if script.kind in (catalog.SHELL, catalog.REGISTRY) else []
-            self.buttons['audit'].configure(text=n_('Audit %d ticked setting', 'Audit %d ticked settings', n) if n else
-                                            _('Audit again') if self.states[script.path].moment else _('Audit this computer'))
-            self.buttons['fix'].configure(text=n_('Fix %d setting that fails', 'Fix %d settings that fail', len(failing)))
-            self.buttons['apply'].configure(text=n_('Apply %d ticked setting', 'Apply %d ticked settings', n) if n else
-                                            n_('Apply %d ready setting', 'Apply %d ready settings', many))
-            if script.kind in (catalog.SHELL, catalog.REGISTRY):
-                show = ['audit', 'preview', 'apply', 'undo', 'commands']
-                if script.kind == catalog.SHELL:
-                    show.remove('preview')      # the Apply window and Commands show the same
-                    if not script.need_root:
-                        show.remove('undo')
-                    tests = len(self.tests(script, self.ticked))
-                    if tests:
-                        self.buttons['tests'].configure(text=n_('Run %d more test', 'Run %d more tests', tests))
-                        show.insert(1, 'tests')
-                if failing:                     # the ready settings that pass already do not have to run again
-                    show[show.index('audit') + 1:show.index('audit') + 1] = ['fix']
-                    show.remove('apply')
-            else:
-                show = ['preview', 'apply', 'commands'] if local else ['commands']
-            if not ok:          # what cannot run here is left out: the notice says why
-                show = [x for x in show if x == 'commands']
-            if not many:
-                disabled |= {'apply', 'preview'}
-            if not n and script.kind in (catalog.COMMANDS, catalog.APP):
-                disabled.add('commands')
-        self.can_audit = 'audit' in show
+        choice = self.for_other_computer() if self.source else self.for_script(self.script) if self.script else self.for_every_level()
+        self.can_audit = 'audit' in choice.show
         if self.page == 'overview':         # the rest is on the cards of the page
-            show = [x for x in show if x in ('audit', 'undo')] if self.moment() else []
-            if admin:
-                notice, admin = '', False
-        main = '' if self.page == 'overview' else 'fix' if 'fix' in show else 'audit' if 'audit' in show else 'commands' if not self.source else ''
+            choice.show = [x for x in choice.show if x in ('audit', 'undo')] if self.moment() else []
+            if choice.admin:
+                choice.notice, choice.admin = '', False
+        self.show_buttons(choice)
+        self.show_notice(choice)
+        self.show_summary()
+        if self.page == 'overview':
+            self.overview.show()
+
+    def for_other_computer(self):
+        """The results of another computer: nothing can run on it from here"""
+        moment, choice = self.moment(), Choice()
+        choice.notice = _('You are looking at the results of %s.') % self.source + (' ' + _('Audited %s.') % reports.nice(moment) if moment else '')
+        choice.show = ['commands'] if self.script else []
+        self.failing = []
+        return choice
+
+    def for_every_level(self):
+        choice, self.failing = Choice(), []
+        if self.auditable():
+            self.buttons['audit'].configure(text=_('Audit every level'))
+            choice.show = ['audit']
+            tests = sum(len(self.tests(s)) for s in self.auditable())
+            if tests:
+                self.buttons['tests'].configure(text=n_('Run %d more test', 'Run %d more tests', tests))
+                choice.show.append('tests')
+        elif not self.benchmark.scripts:
+            choice.notice = _('There is no script for this benchmark. The steps for each recommendation are under Fix.')
+        return choice
+
+    def for_script(self, script):
+        choice, n = Choice(), len(self.ticked)
+        can, local = self.may_run(script, choice), script.kind == catalog.APP and 'as administrator' in script.needs
+        accepted = [] if n else self.accepted(script)
+        many = len([s for s in runner.Plan(script, runner.APPLY, self.ticked, self.profile.get(), skip=accepted).scope() if n or not s.holes])
+        runs = script.kind in (catalog.SHELL, catalog.REGISTRY)
+        self.failing = self.fixable(script) if runs and can and not n else []
+        self.name_buttons(script, n, many)
+        if runs:
+            choice.show = self.run_buttons(script)
+        else:
+            choice.show = ['preview', 'apply', 'commands'] if local else ['commands']
+            if not n:
+                choice.disabled.add('commands')
+        if not can:         # what cannot run here is left out: the notice says why
+            choice.show = [x for x in choice.show if x == 'commands']
+        if not many:
+            choice.disabled |= {'apply', 'preview'}
+        return choice
+
+    def may_run(self, script, choice):
+        """Can this script run here, now? If not, the notice says why, and what helps"""
+        can, notice, choice.forceable = self.runs_here(script)
+        choice.notice = self.why(notice, script) if notice else ''
+        if script.kind == catalog.APP and can:
+            if 'as administrator' not in script.needs:
+                choice.notice = _('These commands need %s. Tick the ones you want, then copy them to that window.') % script.needs
+                return False
+            choice.notice = _('Every setting here needs a review. Tick the ones you want to run.')
+        if can and self.needs_admin_window(script):
+            choice.admin, choice.notice = True, _('Windows needs administrator rights to audit or change these settings.')
+            return False
+        return can
+
+    def name_buttons(self, script, ticked, ready):
+        self.buttons['audit'].configure(text=n_('Audit %d ticked setting', 'Audit %d ticked settings', ticked) if ticked else
+                                        _('Audit again') if self.states[script.path].moment else _('Audit this computer'))
+        self.buttons['fix'].configure(text=n_('Fix %d setting that fails', 'Fix %d settings that fail', len(self.failing)))
+        self.buttons['apply'].configure(text=n_('Apply %d ticked setting', 'Apply %d ticked settings', ticked) if ticked else
+                                        n_('Apply %d ready setting', 'Apply %d ready settings', ready))
+
+    def run_buttons(self, script):
+        """The buttons of a script that audits, applies and undoes, in their order"""
+        show = ['audit']
+        if self.failing:            # the ready settings that pass already do not have to run again
+            show.append('fix')
+        if script.kind == catalog.SHELL:
+            tests = len(self.tests(script, self.ticked))
+            if tests:
+                self.buttons['tests'].configure(text=n_('Run %d more test', 'Run %d more tests', tests))
+                show.append('tests')
+        else:
+            show.append('preview')  # for a shell script, the Apply window and Commands show the same
+        if not self.failing:
+            show.append('apply')
+        if script.kind != catalog.SHELL or script.need_root:
+            show.append('undo')
+        return show + ['commands']
+
+    def show_buttons(self, choice):
+        """One button is filled: the next step"""
+        show, script = choice.show, self.script
+        main = '' if self.page == 'overview' else next((x for x in ('fix', 'audit') if x in show), 'commands' if not self.source else '')
         row = []
         for name in show:
             b = self.buttons[name]
             b.configure(style='Primary.TButton' if name == main else 'TButton')
             self.theme.icon(b, ICON[name], 'on_accent' if name == main else 'muted')
-            b.state(['disabled' if name in disabled else '!disabled'])
+            b.state(['disabled' if name in choice.disabled else '!disabled'])
             row.append(b)
         if script and script.kind in (catalog.SHELL, catalog.REGISTRY) and (self.states[script.path].moment or len(show) > 1):
             self.more_button.configure(text=_('More') + (' (%s)' % self.profile.get() if self.profile.get() and script.kind == catalog.SHELL else ''))
             row.append(self.more_button)
         self.actions.show(row)
-        if notice:
-            self.notice_text.configure(text=notice)
-            self.notice_text.pack(side='top' if len(notice) > 110 else 'left', anchor='w', pady=(0, px(8)), padx=(0, px(14)))
-        for shown, w in ((forceable, self.notice_force), (admin, self.notice_admin), (self.source, self.notice_back)):
+
+    def show_notice(self, choice):
+        px = self.theme.px
+        if choice.notice:
+            self.notice_text.configure(text=choice.notice)
+            self.notice_text.pack(side='top' if len(choice.notice) > 110 else 'left', anchor='w', pady=(0, px(8)), padx=(0, px(14)))
+        for shown, w in ((choice.forceable, self.notice_force), (choice.admin, self.notice_admin), (self.source, self.notice_back)):
             if shown:
                 w.pack(side='left', pady=(0, px(8)))
-        self.show_summary()
-        if self.page == 'overview':
-            self.overview.show()
 
     def why(self, reason, script):
         """The reason a script does not run here, in the language of the window"""
@@ -1241,7 +1331,12 @@ class App(Actions):
         self.log_button.configure(text=_('Hide output') if self.log_open else _('Show output'))
 
     def show_footer(self):
-        """The button in the side bar says when the next audits run"""
+        """The buttons in the side bar: when the next audits run, and whether there is a newer version of this app"""
+        self.update_button.pack_forget()
+        if self.newer or self.is_old():
+            self.update_button.configure(text=_('Version %s is out') % self.newer if self.newer else _('Look for a new version'),
+                                         command=self.open_releases if self.newer else self.look_for_app)
+            self.update_button.pack(fill='x', before=self.computers_button)
         plan = self.config.get('schedule') or {}
         self.schedule_button.configure(text=_('Schedule audits') if not plan.get('on') else (
             _('Audits every week at %s') if plan.get('every') == 'week' else _('Audits every day at %s')) % plan.get('time', ''))
@@ -1287,7 +1382,7 @@ def start(options):
             ctypes.windll.shcore.SetProcessDpiAwareness(1)      # sharp text on high-resolution screens
         except (AttributeError, OSError):
             pass
-    root = tk.Tk(className='cis-benchmarks')
+    root = theme.new_window()
     failed = []
 
     def report(kind, value, trace):

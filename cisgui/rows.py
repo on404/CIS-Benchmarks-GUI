@@ -3,6 +3,7 @@ the lines on the screen, so its length does not matter."""
 import tkinter as tk
 from tkinter import ttk
 
+from .draw import has_focus
 from .i18n import _
 
 TINT = {'pass': 'good', 'done': 'good', 'fail': 'bad', 'failed': 'bad', 'manual': 'other', 'accepted': 'warm'}
@@ -209,7 +210,7 @@ class Rows(ttk.Frame):
         y = top + high // 2
         if back != 'surface':
             box.create_rectangle(0, top, width, top + high, fill=t[back], width=0, tags=tag)
-        if chosen and self.box.focus_get() == self.box:
+        if chosen and has_focus(self.box):
             box.create_rectangle(0, top, px(3), top + high, fill=t['accent'], width=0, tags=tag)
         box.create_image(px(8), y, image=t.mark(line.ticked, line.state, line.result), anchor='w', tags=tag)
         ink = t['muted' if line.quiet and not chosen else 'ink']

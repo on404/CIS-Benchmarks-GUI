@@ -29,7 +29,11 @@ $options = @{ }
 if ($App) { $options['Apply'] = $true }
 elseif ($Action -eq 'audit') { $options['Audit'] = $true }
 elseif ($Action -like 'undo*') { $options['Undo'] = $Backup }
-if ($Action -eq 'preview' -or $Action -eq 'undo-list') { $options['WhatIf'] = $true }
+if ($Action -eq 'preview' -or $Action -eq 'undo-list') {
+    $options['WhatIf'] = $true
+    # The script uses this module. When PowerShell loads it during -WhatIf, it lists each short name in it as a change
+    Import-Module CimCmdlets -ErrorAction SilentlyContinue
+}
 if ($Only) { $options['Only'] = $Only }
 if ($Force) { $options['Force'] = $true }
 if ($NoBackup) { $options['NoBackup'] = $true }

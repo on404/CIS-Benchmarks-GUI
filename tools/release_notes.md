@@ -4,7 +4,7 @@ A window for the CIS benchmarks in [on404/CIS-Benchmarks-Scripts](https://github
 | --- | --- | --- |
 | Windows | `...-Windows.exe` | Open it |
 | macOS | `...-macOS.zip` | Unzip it, then open `CIS-Benchmarks.app` |
-| Linux | `...-Linux.tar.gz` | Unpack it, then run `./CIS-Benchmarks` |
+| Linux | `...-Linux.tar.gz` | Unpack it, then run `./CIS-Benchmarks`. For Ubuntu 20.04, Debian 11, RHEL 8 and newer |
 
 The apps are not signed, so the system warns the first time:
 

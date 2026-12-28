@@ -26,8 +26,14 @@ ICONS = {
     'copy': ['L 9 9 20 9 20 20 9 20 9 9', 'L 6 15 4 15 4 4 15 4 15 6'],
     'apply': ['L 13.5 3 5 13.5 11 13.5 10.5 21 19 10.5 13 10.5 13.5 3'],
     'dot': ['D 12 12 6.5'],
+    'update': ['L 12 3.5 12 15.5', 'L 7 10.8 12 15.8 17 10.8', 'L 4.5 20.5 19.5 20.5'],
     'stop': ['L 6 6 18 6 18 18 6 18 6 6'],
 }
+
+
+def has_focus(widget):
+    """focus_get() of tkinter fails while a menu is open"""
+    return str(widget.tk.call('focus')) == str(widget)
 
 
 def rgb(color):

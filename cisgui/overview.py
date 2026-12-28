@@ -25,6 +25,7 @@ class Overview(ttk.Frame):
         self.inner.bind('<Configure>', lambda e: self.box.configure(scrollregion=(0, 0, 1, self.inner.winfo_reqheight())))
         for name in ('<MouseWheel>', '<Button-4>', '<Button-5>'):
             self.bind_all(name, self.wheel, add='+')
+        self.bind_all('<FocusIn>', self.follow_focus, add='+')
         self.theme.listeners.append(self.repaint)
 
     # --- scrolling and size -------------------------------------------------------------
@@ -35,6 +36,37 @@ class Overview(ttk.Frame):
         way = (-1 if event.num == 4 else 1) if event.num in (4, 5) else -event.delta / (120.0 if abs(event.delta) >= 120 else 3.0)
         if self.inner.winfo_reqheight() > self.box.winfo_height():
             self.box.yview_scroll(int(way * self.theme.px(70)), 'units')
+
+    def follow_focus(self, event):
+        """The Tab key can go to something below the edge of the window: scroll to it"""
+        if self.winfo_exists() and self.winfo_ismapped() and str(event.widget).startswith(str(self.inner) + '.'):
+            self.reveal(event.widget, 0, min(event.widget.winfo_height(), self.theme.px(60)))
+
+    def reveal(self, widget, top, bottom):
+        """Scroll until this part of a widget is on the screen"""
+        start, whole = widget.winfo_rooty() - self.inner.winfo_rooty(), float(max(1, self.inner.winfo_reqheight()))
+        first, high, edge = self.box.canvasy(0), self.box.winfo_height(), self.theme.px(12)
+        if start + top < first:
+            self.box.yview_moveto(max(0.0, start + top - edge) / whole)
+        elif start + bottom > first + high:
+            self.box.yview_moveto((start + bottom + edge - high) / whole)
+
+    def by_keyboard(self, canvas, count, now, point, choose, high=0):
+        """The arrow keys go through the lines of a drawing, Enter opens one. now: the line it is at, point: go to a line"""
+        canvas.configure(takefocus=True)
+
+        def move(step):
+            i = min(count - 1, max(0, (-1 if now() is None else now()) + step))
+            point(i)
+            if high:
+                self.reveal(canvas, i * high, (i + 1) * high)
+            return 'break'
+        for key, step in (('Up', -1), ('Left', -1), ('Down', 1), ('Right', 1), ('Home', -count), ('End', count)):
+            canvas.bind('<%s>' % key, lambda e, step=step: move(step))
+        canvas.bind('<FocusIn>', lambda e: point(now() or 0))
+        canvas.bind('<FocusOut>', lambda e: point(None))
+        for key in ('Return', 'space'):
+            canvas.bind('<%s>' % key, lambda e: now() is not None and choose(now()))
 
     def fit(self):
         width = self.box.winfo_width()
@@ -164,7 +196,8 @@ class Overview(ttk.Frame):
         c.bind('<Motion>', lambda e: self.tell(int(e.x) // self.step))
         c.bind('<Leave>', lambda e: self.tell(None))
         c.bind('<Button-1>', lambda e: self.app.script and self.app.compare())
-        self.step = 1
+        self.step, self.told_of, self.columns = 1, None, c
+        self.by_keyboard(c, len(self.history), lambda: self.told_of, self.tell, lambda i: self.app.compare())
         self.tell(None)
         return card
 
@@ -180,20 +213,35 @@ class Overview(ttk.Frame):
         c = tk.Canvas(card, width=px(200), height=high * len(rows), highlightthickness=0, borderwidth=0, cursor='hand2', bg=t['surface'])
         c.pack(fill='x')
 
+        at = [None]
+
         def paint(_event=None):
             c.delete('all')
             first = max(t.body.measure(_(s.level)) for s, _p, _n in rows) + px(16)
             room = max(t.body.measure('100%' if n else _('Not audited yet')) for _s, _p, n in rows) + px(16)
             for i, (s, passed, tested) in enumerate(rows):
                 y, right = i * high + high // 2, c.winfo_width() - room
+                if i == at[0]:
+                    c.create_rectangle(0, i * high, c.winfo_width(), (i + 1) * high, fill=t['select'], width=0)
                 c.create_text(0, y, text=_(s.level), anchor='w', font=t.body, fill=t['ink'])
                 c.create_rectangle(first, y - px(4), right, y + px(4), fill=t['hover'], width=0)
                 if tested:
                     c.create_rectangle(first, y - px(4), first + (right - first) * passed // tested, y + px(4), fill=t['pass'], width=0)
                 c.create_text(c.winfo_width(), y, text='%d%%' % (100 * passed // tested) if tested else _('Not audited yet'), anchor='e',
                               font=t.body, fill=t['ink' if tested else 'muted'])
+        def point(i):
+            at[0] = i
+            paint()
+
+        def choose(i):
+            if 0 <= i < len(rows):
+                app.levels.value.set(rows[i][0].path)
+                app.pick_level(rows[i][0].path)
         c.bind('<Configure>', paint)
-        c.bind('<Button-1>', lambda e: 0 <= e.y // high < len(rows) and (app.levels.value.set(rows[e.y // high][0].path), app.pick_level(rows[e.y // high][0].path)))
+        c.bind('<Motion>', lambda e: point(int(e.y) // high))
+        c.bind('<Leave>', lambda e: point(None))
+        c.bind('<Button-1>', lambda e: choose(int(e.y) // high))
+        self.by_keyboard(c, len(rows), lambda: at[0], point, choose)
         return card
 
     def draw_history(self, c):
@@ -205,10 +253,15 @@ class Overview(ttk.Frame):
             high = max(px(3), int(px(76) * share))
             c.create_rectangle(i * step, px(2), (i + 1) * step - px(4), px(78), fill=t['sunken'], width=0)
             c.create_rectangle(i * step, px(78) - high, (i + 1) * step - px(4), px(78), fill=t['accent' if last else 'none'], width=0)
+            if i == self.told_of and draw.has_focus(c):
+                c.create_rectangle(i * step, px(2), (i + 1) * step - px(4), px(4), fill=t['ink'], width=0)
 
     def tell(self, i):
         """The audit under the mouse, or what changed since the one before"""
-        if i is not None and 0 <= i < len(self.history):
+        self.told_of = i if i is not None and 0 <= i < len(self.history) else None
+        if self.columns.winfo_width() > 1:
+            self.draw_history(self.columns)
+        if self.told_of is not None:
             moment, passed, failed = self.history[i]
             self.told.configure(text='%s: %d%%, %s' % (reports.nice(moment), 100 * passed // max(1, passed + failed), n_('%d fail', '%d fail', failed)))
             return
@@ -289,6 +342,7 @@ class Overview(ttk.Frame):
         self.map.bind('<Motion>', lambda e: self.point(int(e.y) // self.high))
         self.map.bind('<Leave>', lambda e: self.point(None))
         self.map.bind('<Button-1>', lambda e: self.open(int(e.y) // self.high))
+        self.by_keyboard(self.map, shown, lambda: self.over, self.point, self.open, self.high)
 
     def point(self, i):
         if i != self.over:
@@ -318,6 +372,8 @@ class Overview(ttk.Frame):
                 break
             if i == self.over:
                 c.create_rectangle(0, top, width, top + self.high, fill=t['sunken'], width=0)
+                if draw.has_focus(c):
+                    c.create_rectangle(0, top, px(3), top + self.high, fill=t['accent'], width=0)
             if not self.by_chapter:
                 c.create_text(px(12), top + self.high // 2, text=name, anchor='w', font=t.strong, fill=t['fail'])
                 c.create_text(first, top + self.high // 2, text=catalog.short(settings[0].title), anchor='w', font=t.body, fill=t['ink'])

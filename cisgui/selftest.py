@@ -4,7 +4,7 @@ import os
 import sys
 import time
 
-from . import catalog, dialogs, i18n, reports, system, windows
+from . import draw, catalog, dialogs, i18n, reports, system, windows
 
 
 def start(app):
@@ -93,6 +93,10 @@ def start(app):
         by_hand = next(b for b in app.benchmarks if not b.scripts)
         app.show_benchmark(by_hand)
         assert all(s.state == 'hand' for s in app.settings)
+        app.search.insert(0, '\u2705 \U0001f512')     # some versions of Tk end the program when they draw a colored emoji
+        app.search._changed()
+        yield 100
+        app.search.delete(0, 'end')
         app.search.insert(0, 'ubuntu 24.04')
         app.search._changed()
         assert app.side.get_children()
@@ -138,6 +142,21 @@ def start(app):
             assert kept == app.history(), 'the history kept an old score'
             for step in app.next_steps():
                 assert step['title'] and step['text'] and callable(step['command'])
+            app.show_page('overview')
+            yield 50
+            app.overview.map.focus_force()
+            yield 200
+            if draw.has_focus(app.overview.map):        # not when another program keeps the keyboard
+                for key in ('<Home>', '<Down>', '<Down>', '<Up>'):
+                    app.overview.map.event_generate(key)
+                assert app.overview.over == 1, 'the arrow keys do not go through the chapters'
+            app.overview.open(1)
+            assert app.page == 'list' and app.setting.number.split('.')[0] == list(app.overview.groups)[1], 'a chapter does not open'
+            first = app.setting.number
+            app.strip.step(1)
+            assert app.setting.number != first, 'the arrow keys do not go through the map'
+            app.strip.step_chapter(-1)
+            assert app.setting == app.settings[0]
             app.show_filter('fail', app.unready())
             assert all(app.view[n].result == 'fail' for n in app.rows())
             app.open_chapter(script.settings[-1].number.split('.')[0])

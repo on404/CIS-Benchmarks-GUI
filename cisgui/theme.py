@@ -7,11 +7,11 @@ from tkinter import font as tkfont
 from tkinter import ttk
 
 from . import draw
-from .draw import in_box, rgb
+from .draw import has_focus, in_box, rgb
 from .i18n import _, n_
 
 LIGHT = dict(window='#f1f4f7', surface='#ffffff', sunken='#f4f6f9', ink='#17212b', muted='#566370', line='#d5dde5',
-             accepted='#a9771f', accent='#1d5a94', on_accent='#ffffff', accent_hover='#174a7b', select='#dbe8f4', hover='#e4eaf0',
+             accepted='#8a5d10', accent='#1d5a94', on_accent='#ffffff', accent_hover='#174a7b', select='#dbe8f4', hover='#e4eaf0',
              off='#9aa6b2', none='#c3ccd5', manual='#5d6d84', todo='#a5b3c4', review='#8a5a0c', bad='#fbe9e7', good='#e3f3ea', other='#e9edf3', warm='#f7efdd',
              side='#16304a', side_ink='#dbe5ee', side_muted='#9db3c7', side_select='#2a5177', side_field='#21405d',
              **{'pass': '#2c7a4b', 'fail': '#b3261e'})
@@ -21,6 +21,21 @@ DARK = dict(window='#141b23', surface='#1d2630', sunken='#18202a', ink='#e3e9ef'
             side='#0d131a', side_ink='#cfd9e3', side_muted='#8b9aa8', side_select='#223649', side_field='#1a242e',
             **{'pass': '#5dbb84', 'fail': '#f0857c'})
 RESULT_COLOR = {'pass': 'pass', 'done': 'pass', 'fail': 'fail', 'failed': 'fail', 'manual': 'todo', 'accepted': 'accepted', '': 'none'}
+
+
+def new_window():
+    """The main window of the app. On Linux it starts without the fonts with colored emoji: with an older libXft, such as the one in
+    our own Linux app, one emoji you type somewhere ends the whole program. Only for this program: what it starts has all fonts"""
+    name, ours = 'FONTCONFIG_FILE', platform.system() == 'Linux' and os.path.exists('/etc/fonts/fonts.conf') and not os.environ.get('FONTCONFIG_FILE')
+    if ours:
+        os.environ[name] = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fonts.conf')
+    try:
+        root = tk.Tk(className='cis-benchmarks')
+        root.tk.call('font', 'families')        # reads the rules for fonts, once
+        return root
+    finally:
+        if ours:
+            del os.environ[name]
 
 
 def system_is_dark():
@@ -360,13 +375,39 @@ class Strip(tk.Canvas):
         self.bind('<Motion>', lambda e: on_hover(self._at(e.x) if e.y < theme.px(38) else None))
         self.bind('<Leave>', lambda e: on_hover(None))
         self.bind('<Button-1>', self._click)
+        self.configure(takefocus=True)
+        for key, step in (('Left', -1), ('Right', 1)):
+            self.bind('<%s>' % key, lambda e, step=step: self.step(step))
+        for key, step in (('Up', -1), ('Down', 1)):
+            self.bind('<%s>' % key, lambda e, step=step: self.step_chapter(step))
+        for name in ('<FocusIn>', '<FocusOut>'):
+            self.bind(name, lambda e: self.choose(self.chosen))
         theme.listeners.append(self.draw)
 
     def show(self, settings, results):
         self.settings, self.results = settings, results
         self.draw()
 
+    def step(self, move):
+        """The arrow keys: the setting before or after this one"""
+        if self.settings:
+            now = next((i for i, s in enumerate(self.settings) if s.number == self.chosen), 0)
+            self.on_click(self.settings[min(len(self.settings) - 1, max(0, now + move))])
+        return 'break'
+
+    def step_chapter(self, move):
+        names = []
+        for s in self.settings:
+            if chapter(s.number)[0] not in names:
+                names.append(chapter(s.number)[0])
+        if names:
+            now = names.index(chapter(self.chosen)[0]) if self.chosen else 0
+            name = names[min(len(names) - 1, max(0, now + move))]
+            self.on_click(next(s for s in self.settings if chapter(s.number)[0] == name))
+        return 'break'
+
     def _click(self, event):
+        self.focus_set()
         if event.y < self.theme.px(38):
             found = self._at(event.x)
             if found:
@@ -458,10 +499,13 @@ class Strip(tk.Canvas):
 
     def choose(self, number):
         self.chosen = number
+        here = has_focus(self)          # then the mark is larger, so you see where the arrow keys start
+        self.itemconfigure(self.pointer, fill=self.theme['accent' if here else 'ink'])
         for i, s in enumerate(self.settings):
             if s.number == number and i < len(self.spans):
                 x0, x1 = self.spans[i]
-                self.coords(self.pointer, x0 - self.theme.px(1), self.theme.px(35), x1 + self.theme.px(1), self.theme.px(38))
+                side = self.theme.px(5 if here else 1)
+                self.coords(self.pointer, x0 - side, self.theme.px(35), x1 + side, self.theme.px(39 if here else 38))
                 return
         self.coords(self.pointer, -9, -9, -9, -9)
 

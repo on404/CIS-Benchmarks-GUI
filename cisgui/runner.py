@@ -7,7 +7,7 @@ import shlex
 import subprocess
 import threading
 
-from . import auditscript, catalog, reports, system
+from . import auditscript, catalog, reports, system, trust
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 AUDIT, PREVIEW, APPLY, UNDO_LIST, UNDO = 'audit', 'preview', 'apply', 'undo-list', 'undo'
@@ -138,6 +138,8 @@ class Run:
     ('end', outcome)"""
 
     def __init__(self, plan, folder, password=None, how=None):
+        if plan.path == plan.script.path and plan.action not in (TESTS, STEPS, DELETE):
+            trust.check(plan.path)          # a copy was checked when it was made
         self.plan = plan
         self.folder = folder
         self.events = queue.Queue()

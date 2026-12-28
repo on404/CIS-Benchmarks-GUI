@@ -11,7 +11,7 @@ The benchmarks and the scripts are not in this repo. They are in [on404/CIS-Benc
 
 ## Open it
 
-**Without Python:** download the app for Windows, macOS or Linux from [Releases](https://github.com/on404/CIS-Benchmarks-GUI/releases). The apps are not signed, so Windows and macOS warn the first time. The release says how to open them anyway.
+**Without Python:** download the app for Windows, macOS or Linux from [Releases](https://github.com/on404/CIS-Benchmarks-GUI/releases). The Linux app needs a system from about 2019 or newer, such as Ubuntu 20.04, Debian 11 or RHEL 8. The apps are not signed, so Windows and macOS warn the first time. The release says how to open them anyway.
 
 **With Python**, from a copy of this repo:
 
@@ -21,7 +21,7 @@ The benchmarks and the scripts are not in this repo. They are in [on404/CIS-Benc
 | macOS | Double-click `start-gui.command`. When macOS blocks it, go to System Settings, Privacy & Security, and press **Open Anyway** |
 | Linux, BSD, Unix | `./start-gui.sh`. It says which package to install when Tk is missing, such as `python3-tk` |
 
-This needs Python 3.8 or newer with Tk 8.6, and nothing else. To make an app that runs without Python, run this on the system it is for:
+This needs Python 3.8 or newer with Tk 8.6, and nothing else. To make an app that runs without Python, run this on the system it is for. A Linux app made like this only starts on systems as new as yours; `sh tools/build_linux.sh` makes the one from the release, with Docker:
 
 ```bash
 pip install -r tools/requirements.txt
@@ -41,6 +41,7 @@ python3 tools/build_app.py
 - **Commands** copies or saves the commands of the settings you tick, with a field for each value to fill in. This is also how network devices, databases, Exchange, Microsoft 365 and VMware work: the window never connects to them.
 - **Other computers** audits a list of computers, over SSH with your own keys, or over PowerShell remoting between Windows computers. It never applies anything to another computer and never asks for a password of one.
 - **Schedule audits** runs the audit every day or week with the scheduler of the system. When a setting got worse, you get a message on the desktop, and it can run a command of yours, such as one that sends mail.
+- The keyboard is enough: Tab goes to the next part, the arrow keys go through the chapters, the list and the map, Space ticks, and Enter opens.
 - The window speaks English, German, Spanish and French. The benchmarks stay in English.
 
 ![The list of all settings, with the details of one](docs/list.png)
@@ -53,13 +54,15 @@ Only the script runs as administrator, not the window: Linux and macOS ask for y
 
 The app downloads the version it was tested with, not simply the newest one, because it runs these scripts and some of them as administrator. **Settings** looks for a newer version, goes back to the tested one, or opens another folder, such as your own clone. A copy named `CIS-Benchmarks-Scripts` next to this folder is found by itself.
 
+Before a downloaded script runs, the app checks that it is still what was downloaded, and for the tested version that it is what was tested. It does not check a folder of your own. [SECURITY.md](SECURITY.md) says what this protects against and what not.
+
 | System | Where the download goes |
 | --- | --- |
 | Windows | `%LOCALAPPDATA%\CIS-GUI\benchmarks` |
 | macOS | `~/Library/Application Support/cis-benchmarks-gui/benchmarks` |
 | Linux, BSD, Unix | `~/.local/share/cis-benchmarks-gui/benchmarks` |
 
-The app connects to GitHub only for this, when you press **Download** or look for a newer version. It opens no port and sends nothing about your computer.
+The app connects to GitHub only when you press **Download** or look for a newer version, of the benchmarks or of the app. **Settings** can turn on a look for a new version of the app once a day; it is off at first. The app opens no port and sends nothing about your computer.
 
 ## Without a window
 
@@ -77,12 +80,14 @@ python3 cis_gui.py --audit --level l1 --alert-command 'mail -s "$CIS_ALERT" me@e
 
 | | |
 | --- | --- |
-| Ubuntu 24.04 | Everything: audit, apply, undo, more tests, other computers over SSH, a scheduled audit with cron |
-| Windows Server 2025 | Audit, preview, the window and the app. Apply and undo only in PowerShell on Linux, with a stand-in for the registry |
-| macOS 15 | Audit, the window and the app. Not apply and undo |
-| Not yet | BSD, scheduled audits on Windows and macOS, PowerShell remoting between two Windows computers |
+| Ubuntu 24.04 | Everything: audit, apply, undo, more tests, other computers over SSH, a scheduled audit with cron and with systemd |
+| Windows Server 2025 | Audit, preview, the window and the app. Apply and undo with three settings: one in the registry, one in the security policy and one in the audit policy. A scheduled audit |
+| macOS 15 | Audit, the window and the app. Apply and undo with one setting. A scheduled audit. The app also on a Mac with Apple silicon |
+| Ubuntu 20.04, Debian 12, AlmaLinux 8 | The Linux app: it opens, downloads the benchmarks and audits |
+| Fedora 45 | The Linux app: it opens and downloads the benchmarks. CIS has no benchmark for Fedora here |
+| Not yet | BSD, PowerShell remoting between two Windows computers |
 
-The `test` workflow repeats the audits and goes through the window on all three systems for every push to `main` and every pull request, and every week with the newest benchmarks.
+The `test` workflow repeats this on all systems for every push to `main` and every pull request, and every week with the newest benchmarks.
 
 ## License
 

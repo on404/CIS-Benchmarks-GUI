@@ -76,9 +76,17 @@ class Actions:
         for s in scripts:
             tests = self.tests(s, self.ticked if self.script else ())
             if tests:
-                plans.append(headless.tests_plan(s, tests, self.folder(), not self.admin))
+                plans += self.tests_plans(s, tests)
         if plans:
             self.go(plans)
+
+    def tests_plans(self, script, tests):
+        """[the plan that runs these tests], or nothing when their text was changed after the download"""
+        try:
+            return [headless.tests_plan(self.benchmark, script, tests, self.folder(), not self.admin)]
+        except OSError as e:
+            messagebox.showerror(NAME, str(e))
+            return []
 
     def fix(self):
         """Apply only the ready settings that fail"""
@@ -95,29 +103,10 @@ class Actions:
         settings = self.plan(script, runner.APPLY, only=only).scope()
         accepted = [] if only else [n for n in self.accepted(script) if n in {s.number for s in settings}]
         settings = [s for s in settings if s.number not in accepted and s.number not in leave]
-        unfit = [s for s in settings if s.holes and not s.fillable]
-        if unfit:
-            settings = [s for s in settings if s not in unfit]
-            if only:
-                messagebox.showinfo(_('Values to fill in'), n_(
-                    '%d ticked setting has a value to fill in, and its commands also need changes by hand. Use Commands to copy them.',
-                    '%d ticked settings have values to fill in, and their commands also need changes by hand. Use Commands to copy them.', len(unfit)) + '\n\n' +
-                    '\n'.join('%s  %s' % (s.number, ', '.join(s.holes)) for s in unfit[:12]))
-        open_values, values, filled = [s for s in settings if s.holes], {}, {}
-        if open_values:
-            if not only:
-                settings = [s for s in settings if not s.holes]
-            else:
-                dialog = FillDialog(self.root, self.theme, open_values, self.decisions.values)
-                values = dialog.show()
-                if not values:
-                    return
-                self.decisions.remember(values)
-                for s in open_values:
-                    text = s.code
-                    for hole, value in values.items():
-                        text = text.replace(hole, '\u2022' * 8 if store.SECRET.search(hole) else value)
-                    filled[s.number] = text
+        found = self.fill_in(settings, bool(only))
+        if not found:
+            return
+        settings, values, filled = found
         if not settings:
             return
         answer = ApplyDialog(self.root, self.theme, script, settings, self.computer, filled, len(accepted)).show()
@@ -135,6 +124,32 @@ class Actions:
             messagebox.showerror(NAME, _('The script did not start: %s') % e)
             return
         self.go([self.plan(script, runner.APPLY, only=numbers, backup=answer['backup'], backup_paths=answer['paths'], skip=accepted, path=path)])
+
+    def fill_in(self, settings, named):
+        """Settings that leave a value open only run when they are named, after you fill it in.
+        Returns (the settings that can run, {open value: your value}, {number: its commands with the values}), or None: stop"""
+        unfit = [s for s in settings if s.holes and not s.fillable]
+        settings = [s for s in settings if s not in unfit]
+        open_values = [s for s in settings if s.holes]
+        if not named:
+            return [s for s in settings if not s.holes], {}, {}
+        if unfit:
+            messagebox.showinfo(_('Values to fill in'), n_(
+                '%d ticked setting has a value to fill in, and its commands also need changes by hand. Use Commands to copy them.',
+                '%d ticked settings have values to fill in, and their commands also need changes by hand. Use Commands to copy them.', len(unfit)) + '\n\n' +
+                '\n'.join('%s  %s' % (s.number, ', '.join(s.holes)) for s in unfit[:12]))
+        if not open_values:
+            return settings, {}, {}
+        values = FillDialog(self.root, self.theme, open_values, self.decisions.values).show()
+        if not values:
+            return None
+        self.decisions.remember(values)
+        filled = {}
+        for s in open_values:
+            filled[s.number] = s.code
+            for hole, value in values.items():
+                filled[s.number] = filled[s.number].replace(hole, '\u2022' * 8 if store.SECRET.search(hole) else value)
+        return settings, values, filled
 
     def preview(self):
         settings = [s for s in self.plan(self.script, runner.APPLY, only=self.ticked).scope()]
@@ -370,45 +385,56 @@ class Actions:
             self.live[path].clear()
         if shown and plan.action in (runner.AUDIT, runner.TESTS):
             self.load_state(script)
-        more, self.waiting = self.waiting, []
-        if shown and plan.action in (runner.APPLY, runner.UNDO) and not outcome.refused and script.kind in (catalog.SHELL, catalog.REGISTRY):
-            # Audit again, so the screen shows how the computer is now
-            more = [runner.Plan(script, runner.AUDIT, profile=plan.profile, force=plan.force)]
-            more[0].after_change = True
-        elif shown and plan.action == runner.AUDIT and not outcome.stopped and outcome.report:
-            # With root, the tests of the benchmark follow by themselves
-            root = self.admin or plan.admin or getattr(plan, 'after_change', False) and self.states[path].extra and system.sudo_ready()
-            tests = self.tests(script, plan.only) if root else {}
-            if tests:
-                more.insert(0, headless.tests_plan(script, tests, self.folder(), not self.admin))
+        waiting, self.waiting = self.waiting, []
+        more = self.follow_up(plan, outcome, waiting) if shown else waiting
         self.recompute()
         self.show_all()
         if self.closing:
             self.root.destroy()
             return
+        if self.tell_outcome(plan, outcome) and more:
+            self.go(more)
+        elif self.finished:
+            self.finished()
+
+    def follow_up(self, plan, outcome, waiting):
+        """What runs after this: the plans that wait, and what belongs to the one that ended"""
+        script = plan.script
+        if plan.action in (runner.APPLY, runner.UNDO) and not outcome.refused and script.kind in (catalog.SHELL, catalog.REGISTRY):
+            # Audit again, so the screen shows how the computer is now
+            audit = runner.Plan(script, runner.AUDIT, profile=plan.profile, force=plan.force)
+            audit.after_change = True
+            return [audit]
+        if plan.action == runner.AUDIT and not outcome.stopped and outcome.report:
+            # With root, the tests of the benchmark follow by themselves
+            root = self.admin or plan.admin or getattr(plan, 'after_change', False) and self.states[script.path].extra and system.sudo_ready()
+            tests = self.tests(script, plan.only) if root else {}
+            if tests:
+                return self.tests_plans(script, tests) + waiting
+        return waiting
+
+    def tell_outcome(self, plan, outcome):
+        """Say how it ended. Returns whether the rest may run"""
+        reads, failed = plan.action in (runner.AUDIT, runner.TESTS), self.notes[plan.script.path]
         if outcome.refused:
             self.say(_('Nothing was changed: administrator rights were not given.'))
-            more = []
-        elif outcome.error:
-            messagebox.showerror(_(script.level), outcome.error)
-            more = [] if plan.action in (runner.AUDIT, runner.TESTS) else more
-        elif outcome.stopped:
-            more = more if plan.action in (runner.APPLY, runner.UNDO) else []
-            if plan.action in (runner.AUDIT, runner.TESTS):
+            return False
+        if outcome.error:
+            messagebox.showerror(_(plan.script.level), outcome.error)
+            return not reads
+        if outcome.stopped:
+            if reads:
                 self.say(_('It was stopped, so you see the results from before.'))
-        elif plan.action == runner.AUDIT and not outcome.report:
+            return plan.action in (runner.APPLY, runner.UNDO)
+        if plan.action == runner.AUDIT and not outcome.report:
             messagebox.showerror(_('Audit'), _('The audit ended without a report.') + '\n\n' + outcome.summary)
-        elif plan.action == runner.APPLY and self.notes[path]:
-            failed = self.notes[path]
+        elif plan.action == runner.APPLY and failed:
             messagebox.showwarning(_('Apply'), n_('%d setting was not applied. The reason is in the output and with the setting:',
                                                   '%d settings were not applied. The reason is in the output and with each setting:', len(failed)) +
                                    '\n\n' + ', '.join(sorted(failed, key=catalog.number_key)[:20]))
         elif plan.action == runner.DELETE:
             self.say(_('The backup was deleted.') if outcome.code == 0 else outcome.summary)
-        if more:
-            self.go(more)
-        elif self.finished:
-            self.finished()
+        return True
 
     def stop(self):
         if self.run:
