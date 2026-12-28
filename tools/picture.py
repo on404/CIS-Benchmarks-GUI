@@ -11,10 +11,9 @@ import subprocess
 import sys
 import tempfile
 import time
-import tkinter as tk
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from cisgui import app, i18n, system       # noqa: E402
+from cisgui import app, i18n, system, theme       # noqa: E402
 
 WINDOWS = """Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 $all = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
@@ -34,7 +33,7 @@ def main():
     a = ap.parse_args()
     path = os.path.abspath(a.file)
     i18n.use(a.language)
-    root = tk.Tk(className='cis-benchmarks')
+    root = theme.new_window()
     with tempfile.TemporaryDirectory() as tmp:
         window = app.App(root, argparse.Namespace(repo=a.repo, results=os.path.join(tmp, 'CIS-results'), self_test=True, dark=a.dark, light=not a.dark))
 

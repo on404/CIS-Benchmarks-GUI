@@ -44,8 +44,9 @@ def files(folder, pattern):
         return []
     for name in names:
         m = re.match(pattern, name)
-        if m and when(m.group('stamp')):
-            out.append((when(m.group('stamp')), os.path.join(folder, name), m))
+        moment = when(m.group('stamp')) if m else None
+        if moment:
+            out.append((moment, os.path.join(folder, name), m))
     return sorted(out, key=lambda x: (x[0], x[1]), reverse=True)
 
 
@@ -159,9 +160,30 @@ class State:
         return {n: r for n, r in out.items() if r.result}
 
 
-def full_audits(folder, name, count):
-    """The dates of the reports that cover most settings, newest first"""
-    return [moment for moment, path, _m in audits(folder, name) if len(try_read(path)) * 2 >= count]
+_sizes = {}         # {(path, changed, size): number of settings in this report}
+
+
+def settings_in(path):
+    """How many settings a report has. Remembered, because after a year of audits there are hundreds of reports"""
+    try:
+        info = os.stat(path)
+    except OSError:
+        return 0
+    key = (path, info.st_mtime_ns, info.st_size)
+    if key not in _sizes:
+        _sizes[key] = len(try_read(path))
+    return _sizes[key]
+
+
+def full_audits(folder, name, count, limit=None):
+    """The dates of the reports that cover most settings, newest first. limit: stop after this many"""
+    out = []
+    for moment, path, _m in audits(folder, name):
+        if limit is not None and len(out) >= limit:
+            break
+        if settings_in(path) * 2 >= count:
+            out.append(moment)
+    return out
 
 
 def compare(old, new, settings):

@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 import threading
 
-from . import auditscript, catalog, headless, reports, store, system
+from . import auditscript, catalog, headless, reports, store, system, trust
 from .i18n import _
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -133,13 +133,13 @@ def audit(computer, benchmarks, results, say=lambda text: None, level2=False):
         say(_(script.level))
         stamp = reports.stamp(datetime.datetime.now())
         if script.kind == catalog.REGISTRY:
+            trust.check(script.path)
             path = os.path.join(folder, '%s-audit-%s.csv' % (script.name, stamp))
             lines, _errors, _code = call(powershell(computer) + ['-Script', script.path, '-Report', path], b'', 1800, line)
             if not os.path.isfile(path):
                 raise RemoteError(next((x[7:] for x in lines if x.startswith('ERROR: ')), _('The audit gave no report.')))
         else:
-            with open(script.path, 'rb') as f:
-                data = f.read()
+            data = trust.read(script.path)
             name = script.name + '.sh'
             sudo = 'sudo -n ' if as_root and rights == 'sudo' else ''
             lines, errors, code = call(ssh(computer) + [COPY_AND_RUN % (name, sudo, name, '--check')], data, 1800, line)
@@ -150,7 +150,7 @@ def audit(computer, benchmarks, results, say=lambda text: None, level2=False):
                 f.write('\n'.join(table) + '\n')
             tests = headless.tests_for(benchmark, script, reports.State(folder, script.name, len(numbers)).check) if as_root else {}
             if tests:
-                plan = headless.tests_plan(script, tests, folder, False)
+                plan = headless.tests_plan(benchmark, script, tests, folder, False)
                 with open(plan.path, 'rb') as f:
                     data = f.read()
                 headless.clean(plan.path)

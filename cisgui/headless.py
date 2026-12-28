@@ -11,7 +11,7 @@ import subprocess
 import sys
 import tempfile
 
-from . import auditscript, catalog, reports, runner, source, store, system
+from . import auditscript, catalog, reports, runner, source, store, system, trust
 from .i18n import _, n_
 
 
@@ -28,8 +28,9 @@ def tests_for(benchmark, script, results):
     return out
 
 
-def tests_plan(script, tests, folder, admin):
+def tests_plan(benchmark, script, tests, folder, admin):
     """A plan that runs these tests, from a file in a new folder only this user can open"""
+    trust.check(benchmark.json_path, benchmark.mark)        # the tests come from this file, and run as root
     place = tempfile.mkdtemp(prefix='.tests-', dir=store.make(folder))
     path = os.path.join(place, 'tests.sh')
     auditscript.write_runner(path, [(n, tests[n][1]) for n in sorted(tests, key=catalog.number_key)])
@@ -56,7 +57,7 @@ def audit(benchmark, script, results, profile='', say=print):
     if system.is_admin():       # without root these tests could pass because they cannot read a file
         tests = tests_for(benchmark, script, reports.State(folder, script.name, len(numbers)).check)
         if tests:
-            plan = tests_plan(script, tests, folder, False)
+            plan = tests_plan(benchmark, script, tests, folder, False)
             runner.wait(plan, folder)
             clean(plan.path)
     after = reports.State(folder, script.name, len(numbers)).results(numbers, decisions)
@@ -100,7 +101,10 @@ def main(options):
     print('%s, %s' % (benchmark.label, system.this_computer().name))
     lines, failed = [], False
     for script in scripts:
-        after, worse, better, error = audit(benchmark, script, results, profile)
+        try:
+            after, worse, better, error = audit(benchmark, script, results, profile)
+        except OSError as e:            # such as a script that was changed after the download
+            after, worse, better, error = {}, [], [], str(e)
         if error:
             failed = True
             print('%s: %s' % (_(script.level), error))

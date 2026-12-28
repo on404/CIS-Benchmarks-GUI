@@ -7,7 +7,7 @@ import os
 import re
 import tempfile
 
-from . import catalog
+from . import catalog, trust
 
 DATE = '%Y-%m-%d'
 # A value with one of these words in its name is never saved
@@ -133,8 +133,7 @@ def wrong_value(hole, value, settings):
 def prepared_copy(script, folder, values=None, only=(), without=()):
     """Write a copy of a script with values filled in for the settings in only, or without the rules in without.
     It keeps its name, because the script names its report and backup after it. Returns the path."""
-    with open(script.path, encoding='utf-8-sig', newline='') as f:
-        text = f.read()
+    text = trust.read(script.path).decode('utf-8-sig')
     ends = '\r\n' if '\r\n' in text else '\n'
     text = text.replace('\r\n', '\n')
     only, without = set(only), set(without)

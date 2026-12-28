@@ -59,7 +59,7 @@ def main():
                    '--distpath', os.path.join(ROOT, 'dist'), '--workpath', os.path.join(ROOT, 'build'), '--specpath', tmp,
                    '--paths', ROOT, '--onedir' if system == 'Darwin' else '--onefile']
         for name in sorted(os.listdir(os.path.join(ROOT, 'cisgui'))):
-            if name.endswith(('.sh', '.ps1')):
+            if name.endswith(('.sh', '.ps1', '.conf')):
                 command += ['--add-data', os.path.join(ROOT, 'cisgui', name) + os.pathsep + 'cisgui']
         command += ['--add-data', os.path.join(ROOT, 'cisgui', 'lang') + os.pathsep + os.path.join('cisgui', 'lang')]
         if system == 'Darwin' and 'universal2' in sysconfig.get_platform():

@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: A script or the text of a benchmark is wrong
+    url: https://github.com/on404/CIS-Benchmarks-Scripts/issues
+    about: The benchmarks and their scripts have their own repo.

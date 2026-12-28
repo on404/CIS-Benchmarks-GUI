@@ -1,0 +1,58 @@
+name: Something in the app does not work
+description: The window, an audit, applying, undoing, a download or an installation
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not put passwords, names of computers or a whole report here: everyone can read it.
+        A way to get more rights with this app is a security problem. Report that in the Security tab, not here.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: Include the message you saw. A picture of the window helps.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we see it too?
+      placeholder: |
+        1. Open the benchmark for ...
+        2. Press ...
+    validations:
+      required: true
+  - type: dropdown
+    id: system
+    attributes:
+      label: System
+      options: [Windows, macOS, Linux, Something else]
+    validations:
+      required: true
+  - type: input
+    id: which
+    attributes:
+      label: Version of the system
+      placeholder: Windows 11 24H2, macOS 26.1, Ubuntu 24.04
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version of the app
+      description: It is at the bottom of Settings.
+      placeholder: 1.3.0
+    validations:
+      required: true
+  - type: dropdown
+    id: how
+    attributes:
+      label: How do you open it?
+      options: [The app from Releases, start-gui with Python]
+  - type: textarea
+    id: output
+    attributes:
+      label: The output, if a script ran
+      description: Press Show output, and copy the last lines.
+      render: text

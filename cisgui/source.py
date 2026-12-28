@@ -16,13 +16,14 @@ import urllib.error
 import urllib.request
 import zipfile
 
-from . import catalog
+from . import VERSION, catalog, trust
 from .i18n import _
+from .trust import about      # noqa: F401  (which version was downloaded)
 
 REPO = 'on404/CIS-Benchmarks-Scripts'
-TESTED = '3eb4705fc7d56e1d1df154b4bd2944cebc1d065c'
-TESTED_DATE = '2026-12-22'
-NOTE = '.downloaded.json'
+APP = 'on404/CIS-Benchmarks-GUI'
+TESTED = '48bcd1786c98293bc0e7eb4f0f083c8d1a2c081c'      # its fingerprint is in trust.KNOWN
+TESTED_DATE = '2026-12-23'
 LIMIT = 500 * 1024 * 1024       # a download or a folder far over what the benchmarks need is not them
 
 
@@ -42,16 +43,6 @@ def place():
     if platform.system() == 'Darwin':
         return os.path.expanduser('~/Library/Application Support/cis-benchmarks-gui/benchmarks')
     return os.path.join(os.environ.get('XDG_DATA_HOME') or os.path.expanduser('~/.local/share'), 'cis-benchmarks-gui', 'benchmarks')
-
-
-def about(folder):
-    """{'commit', 'date'} of benchmarks this app downloaded, or {} for a copy of your own"""
-    try:
-        with open(os.path.join(folder, NOTE), encoding='utf-8') as f:
-            data = json.load(f)
-        return data if isinstance(data, dict) else {}
-    except (OSError, ValueError):
-        return {}
 
 
 def context():
@@ -97,6 +88,30 @@ def from_feed(text):
     return found.group(1), found.group(2)
 
 
+def same_benchmarks(old, new):
+    """True when nothing the app uses changed between two versions, for example only the README. None when GitHub does not say"""
+    try:
+        with fetch('https://api.github.com/repos/%s/compare/%s...%s' % (REPO, old, new)) as answer:
+            files = [f['filename'] for f in json.loads(answer.read(16 * 1024 * 1024).decode('utf-8'))['files']]
+    except (SourceError, OSError, http.client.HTTPException, ValueError, KeyError, TypeError):
+        return None
+    # GitHub names 300 files at most
+    return len(files) < 300 and not any(name.split('/')[0] in catalog.CATEGORIES for name in files)
+
+
+def newer_app():
+    """The number of a newer version of this app, or ''. GitHub sends the address of the newest release"""
+    try:
+        with fetch('https://github.com/%s/releases/latest' % APP) as answer:
+            found = re.search(r'/releases/tag/v(\d+(?:\.\d+){1,3})$', answer.geturl())
+    except (OSError, http.client.HTTPException) as e:
+        raise SourceError(_('GitHub could not be reached: %s') % e)
+
+    def parts(text):
+        return [int(x) for x in text.split('.')]
+    return found.group(1) if found and parts(found.group(1)) > parts(VERSION) else ''
+
+
 def ask(url, read):
     try:
         with fetch(url) as answer:
@@ -138,9 +153,12 @@ def download(commit=TESTED, date=TESTED_DATE, folder=None, say=lambda done, tota
         fresh = os.path.join(work, 'b')
         unpack(path, fresh, commit, stopped)
         check(fresh)
-        with open(os.path.join(fresh, NOTE), 'w', encoding='utf-8') as f:
-            json.dump({'commit': commit, 'date': date}, f)
+        try:
+            trust.seal(fresh, commit, date)
+        except trust.Changed:           # GitHub sent something else than the version this app was tested with
+            raise SourceError(_('This download is not the benchmarks.'))
         put_in_place(fresh, folder, os.path.join(work, 'old'))
+        trust.forget(folder)
         return folder
     finally:
         shutil.rmtree(work, ignore_errors=True)

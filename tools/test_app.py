@@ -5,7 +5,8 @@
     python3 tools/test_app.py --run    also run a script the way the window does. Only for a test computer:
                                        Linux: audit, apply one setting, undo it, stop a run, fill in a value, run the tests of the
                                        benchmark, delete a backup and audit over SSH. Needs root, or sudo without a password
-                                       macOS: audit. Windows: audit and preview, in a terminal that runs as administrator
+                                       macOS: audit. Windows: audit and preview, in a terminal that runs as administrator. On the
+                                       computers of GitHub also: apply settings and undo them
 
 It uses the benchmarks the app finds, or the ones in --repo DIR. Get them with: python3 cis_gui.py --get-benchmarks
 The window itself: python3 cis_gui.py --self-test
@@ -13,11 +14,12 @@ The window itself: python3 cis_gui.py --self-test
 import argparse
 import ast
 import datetime
-import io
 import getpass
 import glob
+import io
 import json
 import os
+import platform
 import plistlib
 import re
 import shutil
@@ -30,7 +32,7 @@ import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-from cisgui import auditscript, catalog, headless, i18n, remote, reports, runner, schedule, source, store, system      # noqa: E402
+from cisgui import VERSION, auditscript, catalog, headless, i18n, remote, reports, runner, schedule, source, store, system, trust      # noqa: E402
 
 
 def same(have, want, what):
@@ -324,6 +326,108 @@ def test_source():
     print('A download unpacks safely.')
 
 
+def test_trust(benchmarks):
+    """A script that was changed after the download does not run, and neither do tests from a changed benchmark text"""
+    b, sh = find(benchmarks, 'CIS-Ubuntu-Linux-24.04-LTS-v', 'l1')
+    commit, home = 'c3' * 20, trust.home_of(sh.path)
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = os.path.join(tmp, 'b')
+        shutil.copytree(b.path, os.path.join(repo, b.category, b.folder))
+        for name in ('BENCHMARKS.md',):
+            shutil.copy(os.path.join(home, name), repo)
+        copy = next(x for x in catalog.load(repo) if x.folder == b.folder)
+        script = next(s for s in copy.scripts if s.name == sh.name)
+
+        def refused(call):
+            try:
+                call()
+            except trust.Changed:
+                return True
+            return False
+
+        def change(path, text):
+            with open(path, 'a', encoding='utf-8') as f:
+                f.write(text)
+        same(trust.checked(repo), None, 'a copy of your own is not checked')
+        same(refused(lambda: trust.check(script.path)), False, 'a script in a copy of your own runs')
+        trust.seal(repo, commit, '2026-12-23')
+        same((source.about(repo)['commit'], refused(lambda: trust.check(script.path)), refused(lambda: trust.read(copy.json_path))), (commit, False, False), 'a fresh download')
+        same(len(copy.records) > 100 and refused(lambda: trust.check(copy.json_path, copy.mark)), False, 'the text of a fresh download')
+
+        # Every way a script gets to run
+        change(script.path, '\n')
+        plan = runner.Plan(script, runner.AUDIT)
+        same(refused(lambda: runner.Run(plan, tmp)), True, 'a changed script does not run')
+        same(refused(lambda: store.prepared_copy(script, tmp, without=())), True, 'a changed script is not copied')
+        # The tests of the benchmark run as root and come from the JSON file
+        change(copy.json_path, ' ')
+        copy.forget()
+        same(len(copy.records) > 100 and refused(lambda: headless.tests_plan(copy, script, {}, tmp, False)), True, 'tests from a changed text do not run')
+        results, _w, _b, error = {}, [], [], ''
+        try:
+            results, _w, _b, error = headless.audit(copy, script, tmp)
+        except OSError as e:
+            error = str(e)
+        same((results, bool(error)), ({}, True), 'an audit in the terminal says why')
+
+        # The list itself, and a download by version 1.2, which made no list
+        change(os.path.join(repo, trust.LIST), 'x')
+        trust.forget(repo)
+        same(refused(lambda: trust.checked(repo)), True, 'a changed list')
+        os.remove(os.path.join(repo, trust.LIST))
+        trust.forget(repo)
+        same(refused(lambda: trust.checked(repo)), True, 'a list that is gone')
+        with open(os.path.join(repo, trust.NOTE), 'w', encoding='utf-8') as f:
+            f.write('{"commit": "%s", "date": "2026-12-23"}' % commit)
+        same(len(trust.checked(repo)) > 3, True, 'a download without a list gets one')
+        with open(os.path.join(repo, trust.NOTE), 'w', encoding='utf-8') as f:
+            f.write('{"commit": "%s", "date": "2026-12-23"}' % source.TESTED)
+        trust.forget(repo)
+        same(refused(lambda: trust.checked(repo)), True, 'other files under the name of the tested version')
+    same(len(trust.KNOWN[source.TESTED]), 64, 'the tested version has its fingerprint in the app')
+    print('A script that was changed does not run.')
+
+
+def test_updates():
+    """A newer app, and benchmarks that did not change"""
+    class Answer(io.BytesIO):
+        address = ''
+
+        def geturl(self):
+            return self.address
+    real = source.fetch
+
+    def ask(call, text='', address='', error=None):
+        def fetch(_url):
+            if error:
+                raise error
+            answer = Answer(text.encode('utf-8'))
+            answer.address = address
+            return answer
+        source.fetch = fetch
+        try:
+            return call()
+        finally:
+            source.fetch = real
+    page = 'https://github.com/on404/CIS-Benchmarks-GUI/releases/tag/v'
+    for number, wanted in (('99.0.0', '99.0.0'), ('1.10.0', '1.10.0'), ('1.2.9', ''), (VERSION, '')):
+        same(ask(source.newer_app, address=page + number), wanted, 'version %s of the app' % number)
+    same(ask(source.newer_app, address='https://github.com/on404/CIS-Benchmarks-GUI/releases'), '', 'no release')
+
+    def files(*names):
+        return json.dumps({'files': [{'filename': n} for n in names]})
+
+    def compare():
+        return source.same_benchmarks('a', 'b')
+    same(ask(compare, files('README.md', 'tools/x.py', '.github/x.yml')), True, 'only the README changed')
+    same(ask(compare, files('README.md', 'Operating Systems/CIS-X/l1.sh')), False, 'a script changed')
+    same(ask(compare, files(*['tools/%d' % i for i in range(300)])), False, 'too many files to be sure')
+    same([ask(compare, 'no JSON'), ask(compare, '{}'), ask(compare, error=source.SourceError('403'))], [None] * 3, 'GitHub does not say')
+    with open(os.path.join(ROOT, 'CHANGELOG.md'), encoding='utf-8') as f:
+        same('\n## %s\n' % VERSION in f.read(), True, 'CHANGELOG.md has a part about version ' + VERSION)
+    print('A newer app is found, and benchmarks that did not change are not downloaded.')
+
+
 def test_newest():
     """GitHub can refuse to say which benchmarks are the newest. Then the feed of the commits has to do"""
     commit, older = 'a1' * 20, 'b2' * 20
@@ -359,7 +463,7 @@ def test_newest():
     print('The newest benchmarks are found, also when GitHub refuses.')
 
 
-def test_run(benchmarks):
+def test_run(benchmarks, repo):
     computer = system.this_computer()
     mine = [s for b in benchmarks if not b.archived for s in b.scripts if system.is_for(s, computer) and s.prefix == 'l1']
     if not mine:
@@ -374,9 +478,14 @@ def test_run(benchmarks):
         if system.WINDOWS:
             _, lines, outcome = run(runner.Plan(script, 'preview'), tmp)
             same((outcome.error, reports.backups(tmp)), ('', []), 'a preview changes nothing')
-            return
-        same(set(results), set(reports.read(outcome.report)), 'the lines and the report have the same settings')
+        else:
+            same(set(results), set(reports.read(outcome.report)), 'the lines and the report have the same settings')
+        test_alone(benchmarks, script, repo, tmp)
         if computer.system != 'Linux':
+            if os.environ.get('CI'):
+                test_change(script, tmp)
+            else:
+                print('  nothing was applied: that only happens on the computers of GitHub, which are thrown away after the test')
             return
         one = next(s.number for s in script.settings if s.state == 'ready' and 'cramfs' in s.title)
         same(results[one], 'fail', 'the test setting before the run')
@@ -400,6 +509,74 @@ def test_run(benchmarks):
         same((run(runner.Plan(script, 'delete', undo_from=keep), tmp)[2].code, os.path.exists(keep)), (2, True), 'a folder that is no backup stays')
 
 
+def test_alone(benchmarks, script, repo, tmp):
+    """An audit without the window: in the terminal, and on the computers of GitHub also started by the scheduler of the system"""
+    b = next(b for b in benchmarks if script in b.scripts)
+    options = argparse.Namespace(repo=repo, results=os.path.join(tmp, 'alone'), benchmark='', level='l1', profile='', alert=False, alert_command='', scheduled=False)
+    same([headless.main(options), headless.main(options)], [0, 0], 'an audit in the terminal, twice: nothing got worse')
+    same(headless.main(argparse.Namespace(**dict(vars(options), benchmark='no such benchmark'))), 2, 'no benchmark')
+    how = schedule.method()
+    start = {'windows': ['schtasks', '/Run', '/TN', schedule.TASK], 'systemd': ['systemctl', '--user', 'start', '--no-block', schedule.LABEL + '.service'],
+             'launchd': ['launchctl', 'kickstart', 'gui/%s/%s' % (getattr(os, 'getuid', int)(), schedule.MAC_LABEL)]}.get(how)
+    if not os.environ.get('CI') or not start:
+        return
+    results = os.path.join(tmp, 'planned')
+    before = system.load_config()
+    system.save_config(dict(before, schedule={'on': True, 'benchmark': b.folder, 'scripts': [script.name]}))
+    try:
+        schedule.turn_on(schedule.command(repo, results), None, 3, 0)
+        schedule.check(schedule.run(start))
+        folder, began = store.folder_for(results, b), time.time()
+        while not (os.path.isdir(folder) and reports.full_audits(folder, script.name, len(script.settings))):
+            time.sleep(2)
+            if time.time() - began > 300:
+                sys.exit('The scheduled audit (%s) made no report in 5 minutes' % how)
+        print('  a scheduled audit with %s made its report in %d seconds' % (how, time.time() - began))
+        time.sleep(10)      # it reads the report once more before it ends
+    finally:
+        schedule.turn_off()
+        system.save_config(before)
+
+
+# Settings for test_change: harmless, "ready", and not like this on a new computer. For Windows one of each way it is written:
+# in the registry, with secedit and with auditpol
+HARMLESS = {'Windows': ('lock screen camera', "'Enforce password history'", "'Audit IPsec Driver'"),
+            'Darwin': ('Login Window Displays as Name and Password',)}
+NAMED = {'Windows': 'NoLockScreenCamera', 'Darwin': 'com.apple.loginwindow'}       # what the undo list has to name
+
+
+def test_change(script, tmp):
+    """Apply settings and undo them, on a real Windows or macOS"""
+    def audit():
+        time.sleep(1.1)         # the reports have the time in their name
+        found = reports.read(run(runner.Plan(script, 'audit', only=numbers), tmp)[2].report)
+        return {n: r.result for n, r in found.items()}
+    numbers = [next(s.number for s in script.settings if s.state == 'ready' and title in s.title) for title in HARMLESS[platform.system()]]
+    before = audit()
+    print('  before: %s' % before)
+    same((sorted(before), 'fail' in before.values()), (sorted(numbers), True), 'one of the test settings fails before the run')
+    if system.WINDOWS:          # as the window does: a copy without the settings that have to stay as they are
+        path = store.prepared_copy(script, tmp, without=[s.number for s in script.settings if s.number not in numbers])
+        plan = runner.Plan(script, 'apply', path=path)
+    else:
+        plan = runner.Plan(script, 'apply', only=numbers)
+    _, lines, outcome = run(plan, tmp)
+    headless.clean(plan.path)
+    if not outcome.backup or outcome.code:
+        sys.exit('\n'.join(lines[-30:]) + '\napply did not work')
+    same(audit(), dict.fromkeys(numbers, 'pass'), 'audit after apply')
+    _, lines, _ = run(runner.Plan(script, 'undo-list', undo_from=outcome.backup), tmp)
+    print('\n'.join('    ' + x for x in lines[:12]))
+    same((any(NAMED[platform.system()] in x for x in lines), any('Alias' in x for x in lines)), (True, False), 'the undo list')
+    _, lines, undone = run(runner.Plan(script, 'undo', undo_from=outcome.backup), tmp)
+    if undone.code:
+        sys.exit('\n'.join(lines[-30:]) + '\nundo did not work')
+    same(audit(), before, 'audit after undo')
+    if script.kind == catalog.SHELL:        # this backup belongs to root
+        same((run(runner.Plan(script, 'delete', undo_from=outcome.backup), tmp)[2].code, os.path.exists(outcome.backup)), (0, False), 'delete the backup')
+    print('  applied and undone: ' + ', '.join(numbers))
+
+
 def test_more(benchmarks, script, one, tmp):
     """Fill in a value and run it, the tests of the benchmark, and an audit over SSH"""
     b = next(b for b in benchmarks if script in b.scripts)
@@ -421,7 +598,7 @@ def test_more(benchmarks, script, one, tmp):
     run(runner.Plan(script, 'audit'), tmp)
     state = reports.State(tmp, script.name, len(script.settings))
     tests = headless.tests_for(b, script, state.check)
-    plan = headless.tests_plan(script, tests, tmp, not system.is_admin())
+    plan = headless.tests_plan(b, script, tests, tmp, not system.is_admin())
     results, _lines, outcome = run(plan, tmp)
     headless.clean(plan.path)
     good = sum(1 for r in results.values() if r != 'manual')
@@ -485,8 +662,10 @@ def main():
     test_schedule()
     test_source()
     test_newest()
+    test_trust(benchmarks)
+    test_updates()
     if a.run:
-        test_run(benchmarks)
+        test_run(benchmarks, repo)
     print('Test passed.')
 
 
